@@ -208,8 +208,10 @@ def export(payload):
     for attempt in range(6):
         items = nodes()
         system = [n for n in items if n.get('package', '').endswith('.documentsui')]
-        if any('暂时无法另存' in label(n) for n in items):
-            raise RuntimeError('APK reported 暂时无法另存 before selecting a destination')
+        for marker in ('暂时无法另存', '无法打开系统保存窗口', '找不到已收文件',
+                       '这个位置无法保存', '保存失败', '请先完成正在进行的另存操作'):
+            if any(marker in label(n) for n in items):
+                raise RuntimeError('APK export error: ' + marker)
         choices = [n for n in system if n.get('enabled') == 'true' and (
             n.get('resource-id') in ('android:id/button1', 'com.android.documentsui:id/save_button')
             or any(n.get(key, '').lower() in ('save', '保存') for key in ('text', 'content-desc')))]
