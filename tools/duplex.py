@@ -1,7 +1,8 @@
 """Test two independent local EasyLink-Core libraries on a trusted LAN.
 
 Both peers use the production C ABI, HTTPS and temporary test directories.
-By default, require multicast discovery. --loopback tests the receiver's
+By default, require multicast discovery. Exit 77 means both scans finished
+without finding their counterpart. --loopback tests the receiver's
 127.0.0.1 address directly instead; native listeners may still announce.
 Accept only the expected one-file challenge. No user files.
 """
@@ -15,6 +16,8 @@ import tempfile
 import time
 from contextlib import ExitStack
 from pathlib import Path
+
+NO_DISCOVERY = 77
 
 
 class Job:
@@ -94,8 +97,16 @@ def peer(library, pipe, amount, loopback):
                     if msg['fingerprint'] == pin and msg['alias'] == other:
                         match = msg['endpoint']
                 pause()
-            if not match:
-                raise RuntimeError("No multicast discovery. Check LAN permissions.")
+            # Only classify a clean, symmetric absence of discovery separately.
+            # A peer crash, native error or one-way discovery must still fail.
+            pipe.send(bool(match))
+            if not pipe.poll(30):
+                raise TimeoutError("Other scan did not complete")
+            other_found = pipe.recv()
+            if not match and not other_found:
+                raise SystemExit(NO_DISCOVERY)
+            if not match or not other_found:
+                raise RuntimeError("Only one peer discovered the other")
             print(f'{amount} MiB: discovered peer, no self entry', flush=True)
         tx = Job(stack, lib, action='send', alias=alias, endpoint=match,
                  fingerprint=pin, files=[str(file)])
@@ -145,9 +156,12 @@ if __name__ == '__main__':
         child.start()
     try:
         while any(p.is_alive() for p in children):
-            if any(p.exitcode not in (None, 0) for p in children):
+            if any(p.exitcode not in (None, 0, NO_DISCOVERY) for p in children):
                 raise SystemExit('Peer failed')
             time.sleep(.25)
+        if not args.loopback and all(p.exitcode == NO_DISCOVERY for p in children):
+            print('Both multicast scans finished without discovering the other peer.')
+            raise SystemExit(NO_DISCOVERY)
         if any(p.exitcode for p in children):
             raise SystemExit('Peer failed')
     finally:

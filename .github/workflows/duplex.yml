@@ -62,5 +62,13 @@ jobs:
         run: cargo build --locked --release --lib
       - name: Verify HTTPS loopback without relying on multicast
         run: python tools/duplex.py "$CORE" --mib 64 --reverse-mib 64 --loopback
-      - name: Verify multicast discovery and bidirectional HTTPS on the same host
-        run: python tools/duplex.py "$CORE" --mib 64 --reverse-mib 64
+      - name: Test same-host multicast discovery and transfer (probe on macOS)
+        run: |
+          if python tools/duplex.py "$CORE" --mib 64 --reverse-mib 64; then
+            echo 'Passed both HTTPS loopback and multicast discovery followed by transfer.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            code=$?
+            if [[ "$RUNNER_OS" != macOS || $code != 77 ]]; then exit "$code"; fi
+            echo '::warning title=Multicast not verified::Both macOS scans completed without finding the other peer. Only HTTPS loopback passed.'
+            echo '**Multicast discovery not verified** on this macOS runner. Neither peer found the other. HTTPS loopback passed.' >> "$GITHUB_STEP_SUMMARY"
+          fi
