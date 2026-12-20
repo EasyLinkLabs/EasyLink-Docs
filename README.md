@@ -1,15 +1,18 @@
 # EasyLink 文档
 
-EasyLink 计划支持 Android、iPhone、Windows 和 macOS 之间的局域网文件传输，以及安卓手机向电脑提供摄像头和麦克风。项目处于原型验证阶段。
+EasyLink 面向第一次使用跨设备传输工具的人。目标是让安卓、iPhone、Windows 和 Mac 在局域网里互传文件，让安卓手机为电脑提供摄像头或麦克风。
 
-- [首轮文件传输联调记录](first-transfer.md) · [客户端构建说明](https://github.com/EasyLinkLabs/EasyLink/blob/main/NATIVE.md)
-- [开发计划 · Markdown](EasyLink-plan.md) · [排版版 PDF](EasyLink-plan.pdf)
-- [首轮验收记录表](acceptance.md) · [技术决策与仓库边界](architecture.md)
+**[下载测试版](https://easylinklabs.github.io/EasyLink-Web/)** · [实际使用步骤](https://github.com/EasyLinkLabs/EasyLink#第一次传文件) · [安装与升级](https://github.com/EasyLinkLabs/EasyLink/blob/main/BUILDS.md)
 
-## 先验证哪些问题
+公开下载提供 Android、Windows 两个安装包。Mac 与 iPhone 仍是开发构建。音视频可以在易连内预览，系统虚拟摄像头和麦克风处于独立实验阶段。
 
-1. 能否在保留 LocalSend 协议兼容性的同时，独立替换 Flutter 界面？
-2. 能否在两台实体设备之间双向传文件，接收方能否拒绝、取消并找到已接收文件？
-3. 不要求用户手动配置虚拟声卡的情况下，Windows 和 Mac 的普通用户如何安装、授权和卸载组件？
+| 内容 | 入口 |
+| --- | --- |
+| 本轮交付、证据和未通过项 | [0.2 开发预览](preview-02.md) |
+| 与官方版本互传 | [LocalSend CLI 1.19.1 双向测试](localsend-check.md) |
+| 发布前检查 | [真机验收表](acceptance.md) · [自动化检查](https://github.com/EasyLinkLabs/EasyLink-Docs/actions) |
+| 规划 | [开发计划](EasyLink-plan.md) · [最初的 PDF 快照](EasyLink-plan.pdf) |
+| 架构与依赖 | [仓库分工与授权](architecture.md) · [构建客户端](https://github.com/EasyLinkLabs/EasyLink/blob/main/NATIVE.md) |
+| 历史记录 | [首轮文件传输联调](first-transfer.md) |
 
-计划中的工期和通过标准是开发目标。测试人员按具体版本填写记录，避免把原型演示当作实际传输或驱动的验证结果。
+周次和版本号表示目标。只有完成对应的真机、用户和分发验收后，才能将其标记为通过。
