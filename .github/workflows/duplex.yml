@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'tools/duplex.py'
+      - 'tools/mac_multicast.py'
       - '.github/workflows/duplex.yml'
   workflow_dispatch:
 
@@ -44,6 +45,17 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: '3.13'
+      - name: Probe same-host UDP multicast with Python standard library
+        if: runner.os == 'macOS'
+        run: |
+          if result=$(python tools/mac_multicast.py); then
+            echo "$result"
+          else
+            code=$?
+            if [[ $code != 77 ]]; then exit "$code"; fi
+            echo "::warning title=UDP control incomplete::$result"
+          fi
+          echo "$result" >> "$GITHUB_STEP_SUMMARY"
       - name: Prepare pinned LocalSend and Rust sources
         run: |
           rustc -Vv
