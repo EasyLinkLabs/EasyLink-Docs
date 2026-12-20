@@ -3,6 +3,7 @@ set -euo pipefail
 # Only for a clean GitHub-hosted VM. Never target a default or physical device.
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
 serial=emulator-5568
+export PATH="$ANDROID_HOME/platform-tools:$PATH"
 adb start-server
 if adb devices | grep -q '^emulator-5568[[:space:]]'; then exit 1; fi
 "$ANDROID_HOME/emulator/emulator" -avd EasyLinkCI -port 5568 \

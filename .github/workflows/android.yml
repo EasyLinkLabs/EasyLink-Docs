@@ -30,8 +30,8 @@ jobs:
             sudo setfacl -m "u:$(id -un):rw" /dev/kvm
           fi
           image='system-images;android-35;google_apis;x86_64'
-          sdkmanager "emulator" "platform-tools" "$image" >/dev/null
-          echo no | avdmanager create avd -n EasyLinkCI -k "$image" --device pixel_6
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "emulator" "platform-tools" "$image" >/dev/null
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n EasyLinkCI -k "$image" --device pixel_6
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: EasyLinkLabs/EasyLink-Core
