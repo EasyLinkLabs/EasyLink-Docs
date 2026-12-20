@@ -31,7 +31,17 @@ jobs:
           fi
           image='system-images;android-35;google_apis;x86_64'
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "emulator" "platform-tools" "$image" >/dev/null
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n EasyLinkCI -k "$image" --device pixel_6
+          # Some SDK tools create profiles under XDG_CONFIG_HOME instead.
+          if [[ ! -f "$ANDROID_AVD_HOME/EasyLinkCI.ini" ]]; then
+            profile=$(find "$HOME" -name EasyLinkCI.ini -print -quit)
+            test -f "$profile"
+            export ANDROID_AVD_HOME="$(dirname "$profile")"
+          fi
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx EasyLinkCI
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: EasyLinkLabs/EasyLink-Core
