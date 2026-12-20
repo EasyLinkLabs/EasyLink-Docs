@@ -73,6 +73,13 @@ def label(node):
     return (node.get('text', '') + '\n' + node.get('content-desc', '')).strip()
 
 
+def screen_state(items):
+    allowed = ['收到文件请求', SENDER, FILENAME, '接收', '拒绝', '显示收件码',
+               '允许接收文件', '收件箱', '已收到 1 个文件', '另存为', '已收文件',
+               '秒后过期', '关闭', '已开启', '开启后', '下载', 'Downloads', 'Save']
+    return [key for key in allowed if any(key in label(n) for n in items)]
+
+
 def find(text, *, exact=False, timeout=35):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -85,7 +92,7 @@ def find(text, *, exact=False, timeout=35):
                 return node
         time.sleep(.35)
     count = sum(n.get('package') == PACKAGE for n in items)
-    raise RuntimeError(f'Expected {text!r}, found {count} app nodes')
+    raise RuntimeError(f'Expected {text!r}, found {count} app nodes, markers {screen_state(items)}')
 
 
 def tap(node):
@@ -161,11 +168,24 @@ def send(library, port, pin):
             event = tx.event()
             kind = event.get('type')
             if kind == 'waiting':
-                find('收到文件请求')
-                find(SENDER + ' 想发送 1 个文件')
-                find(FILENAME)
-                tap(find('接收', exact=True))
-                accepted = True
+                # Waiting starts before the handshake. Surface native errors
+                # promptly, and match only the generated file and sender.
+                for attempt in range(10):
+                    pending = tx.event()
+                    check(not pending, 'Sender advanced before approval')
+                    snapshot = nodes()
+                    app = [n for n in snapshot if n.get('package') == PACKAGE]
+                    labels = [label(n) for n in app]
+                    controls = [n for n in app if label(n) == '接收']
+                    if attempt == 1:
+                        print('Visible controls:', screen_state(snapshot))
+                    if (len(controls) == 1 and any(SENDER in text for text in labels)
+                            and any(FILENAME in text for text in labels)):
+                        tap(controls[0])
+                        accepted = True
+                        break
+                    time.sleep(.5)
+                check(accepted, 'No matching incoming offer or accept control')
             elif kind == 'sent':
                 sent = event.get('name') == FILENAME
             elif kind == 'finished':
@@ -189,7 +209,7 @@ def export(payload):
             tap(choices[0])
             break
     else:
-        raise RuntimeError('System Save button unavailable')
+        raise RuntimeError(f'System Save button unavailable. Markers: {screen_state(nodes())}')
     for _ in range(20):
         data = subprocess.run(['adb', '-s', SERIAL, 'exec-out', 'cat', '/sdcard/Download/' + FILENAME],
                               capture_output=True, timeout=10).stdout
@@ -202,6 +222,8 @@ def export(payload):
 
 def transfer(library):
     port, pin = receive_code()
+    find('已开启，每次收件都需要你同意')
+    passed('Decoded and closed the in-app receive code without camera access')
     local = int(adb('forward', 'tcp:0', f'tcp:{port}'))
     try:
         payload = send(library, local, pin)
