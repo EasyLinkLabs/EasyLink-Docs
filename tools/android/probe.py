@@ -1,0 +1,220 @@
+"""Published APK tests, restricted to the disposable EasyLinkCI Android emulator."""
+import ctypes as c
+import hashlib
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import xml.etree.ElementTree as ET
+from contextlib import ExitStack
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from duplex import Job
+
+PACKAGE = 'io.easylinklabs.easylink'
+SERIAL = 'emulator-5568'
+SENDER = 'EasyLink-CI'
+FILENAME = 'EasyLink-CI.bin'
+
+
+def check(condition, reason):
+    if not condition:
+        raise RuntimeError(reason)
+
+
+def passed(message):
+    print('PASS', message)
+    with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as out:
+        print('- PASS', message, file=out)
+
+
+def adb(*args, timeout=20):
+    return subprocess.run(['adb', '-s', SERIAL, *map(str, args)], timeout=timeout,
+                          capture_output=True, check=True).stdout
+
+
+def shell(*args):
+    return adb('shell', *args).decode(errors='replace').strip()
+
+
+def check_emulator():
+    check(os.environ.get('GITHUB_ACTIONS') == 'true' and
+          os.environ.get('RUNNER_ENVIRONMENT') == 'github-hosted', 'CI only')
+    check(adb('emu', 'avd', 'name').splitlines()[0] == b'EasyLinkCI', 'Unexpected AVD')
+    check(shell('getprop', 'ro.boot.qemu') == '1', 'Emulator required')
+    check(shell('getprop', 'ro.build.version.sdk') == '35', 'API 35 required')
+    check(shell('getprop', 'ro.product.cpu.abi') == 'x86_64', 'x86_64 required')
+
+
+def check_permissions():
+    state = shell('dumpsys', 'package', PACKAGE)
+    for item in ('CAMERA', 'RECORD_AUDIO'):
+        check(f'android.permission.{item}: granted=false' in state,
+              f'Expected {item} to remain ungranted')
+
+
+def nodes():
+    # Never log the hierarchy, screenshots, aliases, fingerprints or QR payload.
+    path = '/data/local/tmp/easylink-ci.xml'
+    try:
+        shell('uiautomator', 'dump', path)
+        root = ET.fromstring(adb('exec-out', 'cat', path))
+        return list(root.iter('node'))
+    except (ET.ParseError, subprocess.CalledProcessError):
+        return []
+    finally:
+        shell('unlink', path, '2>/dev/null', '||', 'true')
+
+
+def label(node):
+    return (node.get('text', '') + '\n' + node.get('content-desc', '')).strip()
+
+
+def find(text, *, exact=False, timeout=35):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        items = nodes()
+        for node in items:
+            if node.get('package') != PACKAGE:
+                continue
+            value = label(node)
+            if value == text or (not exact and text in value):
+                return node
+        time.sleep(.35)
+    count = sum(n.get('package') == PACKAGE for n in items)
+    raise RuntimeError(f'Expected {text!r}, found {count} app nodes')
+
+
+def tap(node):
+    left, top, right, bottom = map(int, re.findall(r'\d+', node.get('bounds', '')))
+    check(left < right and top < bottom, 'Control is outside the viewport')
+    shell('input', 'tap', (left + right) // 2, (top + bottom) // 2)
+    time.sleep(.5)
+
+
+def launch(apk):
+    check(b'Success' in adb('install', apk, timeout=150), 'Installation failed')
+    shell('input', 'keyevent', 'KEYCODE_WAKEUP')
+    shell('wm', 'dismiss-keyguard')
+    shell('wm', 'density', '360')
+    time.sleep(1)
+    shell('am', 'start', '-W', '-n', PACKAGE + '/.MainActivity')
+    find('选择文件')
+    find('开启后，附近设备可以找到你')
+    check_permissions()
+    passed('Installed the public APK, launched the file screen with receiving off')
+    tap(find('音视频预览'))
+    find('将手机连接到电脑')
+    find('查找电脑', exact=True)
+    check_permissions()
+    passed('Opened media preview without granting camera or microphone permission')
+    shell('input', 'keyevent', 'KEYCODE_BACK')
+    tap(find('允许接收文件'))
+    find('已开启，每次收件都需要你同意')
+    find('显示收件码')
+    check_permissions()
+    passed('Enabled file reception; camera and microphone remain ungranted')
+
+
+def receive_code():
+    tap(find('显示收件码'))
+    find('秒后过期')
+    for _ in range(5):
+        # Read this emulator's own short-lived code entirely in memory.
+        image = adb('exec-out', 'screencap', '-p')
+        result = subprocess.run(['zbarimg', '-q', '--raw', '-'], input=image,
+                                capture_output=True, timeout=10)
+        match = re.fullmatch(rb'easylink:files:1:10\.0\.\d+\.\d+:(\d+):([0-9A-F]{64}):(\d{13}):[\w=-]+',
+                             result.stdout.strip())
+        if match:
+            port, pin, expires = match.groups()
+            check(1024 <= int(port) <= 65535 and int(expires) > time.time() * 1000,
+                  'Invalid or expired receive code')
+            tap(find('关闭', exact=True))
+            return int(port), pin.decode()
+        time.sleep(.5)
+    raise RuntimeError('Could not decode the displayed receive code')
+
+
+def send(library, port, pin):
+    lib = c.CDLL(library)
+    for name, args, result in [
+        ('el_start_v1', [c.c_char_p], c.c_void_p),
+        ('el_poll', [c.c_void_p], c.c_void_p),
+        ('el_free', [c.c_void_p], None),
+        ('el_close', [c.c_void_p], None),
+    ]:
+        func = getattr(lib, name)
+        func.argtypes, func.restype = args, result
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+        sample = Path(tmp) / FILENAME
+        payload = os.urandom(1024 * 1024)
+        sample.write_bytes(payload)
+        tx = Job(stack, lib, action='send', alias=SENDER, endpoint=f'127.0.0.1:{port}',
+                 fingerprint=pin, files=[str(sample)])
+        deadline = time.monotonic() + 100
+        accepted = sent = False
+        while time.monotonic() < deadline:
+            event = tx.event()
+            kind = event.get('type')
+            if kind == 'waiting':
+                find('收到文件请求')
+                find(SENDER + ' 想发送 1 个文件')
+                find(FILENAME)
+                tap(find('接收', exact=True))
+                accepted = True
+            elif kind == 'sent':
+                sent = event.get('name') == FILENAME
+            elif kind == 'finished':
+                check(accepted and sent, 'No transfer confirmation')
+                find('已收到 1 个文件')
+                return payload
+            time.sleep(.05)
+    raise TimeoutError('File transfer did not finish')
+
+
+def export(payload):
+    tap(find('收件箱', exact=True))
+    find('已收文件')
+    find(FILENAME)
+    tap(find('另存为', exact=True))
+    # The stock DocumentsUI on an empty AVD defaults to Downloads.
+    for _ in range(8):
+        choices = [n for n in nodes() if n.get('package', '').endswith('.documentsui')
+                   and label(n).lower() == 'save' and n.get('enabled') == 'true']
+        if len(choices) == 1:
+            tap(choices[0])
+            break
+    else:
+        raise RuntimeError('System Save button unavailable')
+    for _ in range(20):
+        data = subprocess.run(['adb', '-s', SERIAL, 'exec-out', 'cat', '/sdcard/Download/' + FILENAME],
+                              capture_output=True, timeout=10).stdout
+        if hashlib.sha256(data).digest() == hashlib.sha256(payload).digest():
+            passed('Saved through Android DocumentsUI and verified all 1,048,576 bytes by SHA-256')
+            return
+        time.sleep(.5)
+    raise RuntimeError('Exported file not found or content mismatch')
+
+
+def transfer(library):
+    port, pin = receive_code()
+    local = int(adb('forward', 'tcp:0', f'tcp:{port}'))
+    try:
+        payload = send(library, local, pin)
+        passed('Linux sender and Android receiver confirmed a 1 MiB HTTPS transfer via ADB')
+    finally:
+        adb('forward', '--remove', f'tcp:{local}')
+    tap(find('允许接收文件'))
+    find('开启后，附近设备可以找到你')
+    check_permissions()
+    passed('Disabled file reception and checked runtime permissions')
+    export(payload)
+
+
+if __name__ == '__main__':
+    check_emulator()
+    {'launch': launch, 'transfer': transfer}[sys.argv[1]](sys.argv[2])
