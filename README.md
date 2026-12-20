@@ -2,6 +2,7 @@
 
 EasyLink 计划支持 Android、iPhone、Windows 和 macOS 之间的局域网文件传输，以及安卓手机向电脑提供摄像头和麦克风。项目处于原型验证阶段。
 
+- [首轮文件传输联调记录](first-transfer.md) · [客户端构建说明](https://github.com/EasyLinkLabs/EasyLink/blob/main/NATIVE.md)
 - [开发计划 · Markdown](EasyLink-plan.md) · [排版版 PDF](EasyLink-plan.pdf)
 - [首轮验收记录表](acceptance.md) · [技术决策与仓库边界](architecture.md)
 
