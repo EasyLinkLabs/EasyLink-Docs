@@ -1,0 +1,147 @@
+"""Test two independent local EasyLink-Core libraries on a trusted LAN.
+
+Both peers use the production C ABI, multicast, HTTPS and temporary test
+directories. Accept only the expected one-file challenge. No user files.
+"""
+import argparse
+import ctypes as c
+import hashlib
+import json
+import multiprocessing as mp
+import secrets
+import tempfile
+import time
+from contextlib import ExitStack
+from pathlib import Path
+
+
+class Job:
+    def __init__(self, stack, lib, **request):
+        self.lib = lib
+        self.handle = lib.el_start_v1(json.dumps(request).encode())
+        if not self.handle:
+            raise RuntimeError("Cannot start native job")
+        stack.callback(lib.el_close, self.handle)
+
+    def event(self):
+        raw = self.lib.el_poll(self.handle)
+        if raw is None:
+            return {}
+        try:
+            event = json.loads(c.string_at(raw))
+        finally:
+            self.lib.el_free(raw)
+        if event['type'] in ('failed', 'error'):
+            raise RuntimeError(event['message'])
+        return event
+
+    def decide(self, **message):
+        if not self.lib.el_command(self.handle, json.dumps(message).encode()):
+            raise RuntimeError("Could not respond to a file request")
+
+
+def peer(library, pipe, amount):
+    lib = c.CDLL(library)
+    for name, args, result in [
+        ('el_start_v1', [c.c_char_p], c.c_void_p),
+        ('el_poll', [c.c_void_p], c.c_void_p),
+        ('el_free', [c.c_void_p], None),
+        ('el_close', [c.c_void_p], None),
+        ('el_command', [c.c_void_p, c.c_char_p], c.c_bool),
+    ]:
+        getattr(lib, name).argtypes = args
+        getattr(lib, name).restype = result
+
+    with tempfile.TemporaryDirectory() as scratch, ExitStack() as stack:
+        file = Path(scratch) / ('合成📷-' + secrets.token_hex(16) + '.dat')
+        digest = hashlib.sha256()
+        chunk = secrets.token_bytes(1024 * 1024)
+        with file.open('wb') as output:
+            for _ in range(amount):
+                output.write(chunk)
+                digest.update(chunk)
+        alias = 'test-' + secrets.token_hex(8)
+        rx = Job(stack, lib, action='listen', alias=alias)
+        deadline = time.monotonic() + 300
+
+        def pause():
+            if time.monotonic() > deadline:
+                raise TimeoutError("No progress")
+            time.sleep(.01)
+
+        while not (identity := rx.event()):
+            pause()
+        assert identity['type'] == 'listening'
+        pipe.send((identity['fingerprint'], file.name, file.stat().st_size, digest.digest(), alias))
+        if not pipe.poll(60):
+            raise TimeoutError("Other process not ready")
+        pin, name, size, expected, other = pipe.recv()
+        scan = Job(stack, lib, action='scan')
+        match = None
+        while True:
+            msg = scan.event()
+            if msg.get('type') == 'finished':
+                break
+            if msg.get('type') == 'peer':
+                assert msg['fingerprint'] != identity['fingerprint']
+                if msg['fingerprint'] == pin and msg['alias'] == other:
+                    match = msg['endpoint']
+            pause()
+        if not match:
+            raise RuntimeError("No multicast discovery. Check LAN permissions.")
+        print(f'{amount} MiB: discovered peer, no self entry', flush=True)
+        tx = Job(stack, lib, action='send', alias=alias, endpoint=match,
+                 fingerprint=pin, files=[str(file)])
+        states = {}
+        done = sent = False
+        saved = Path(scratch) / name
+        while not (done and sent):
+            for job in (rx, tx):
+                if job is tx and sent:
+                    continue
+                msg = job.event()
+                kind = msg.get('type')
+                if kind == 'offer':
+                    allowed = (msg['alias'] == other and len(msg['files']) == 1 and
+                               msg['files'][0]['name'] == name and msg['files'][0]['size'] == size)
+                    rx.decide(action='accept' if allowed else 'reject', id=msg['id'], directory=scratch)
+                elif kind == 'progress':
+                    phase = msg['phase']
+                    assert states.get(phase, 0) <= msg['bytes'] <= msg['total']
+                    states[phase] = msg['bytes']
+                elif kind == 'done':
+                    done = True
+                elif kind == 'finished' and job is tx:
+                    sent = True
+            pause()
+        assert states == {'hash': file.stat().st_size, 'send': file.stat().st_size, 'receive': size}
+        with saved.open('rb') as f:
+            assert hashlib.file_digest(f, 'sha256').digest() == expected
+        assert len(list(Path(scratch).iterdir())) == 2
+        print(f'Passed: sent {amount} MiB, received {size//(1024*1024)} MiB, SHA-256 and progress OK', flush=True)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('library', type=Path)
+    parser.add_argument('--mib', type=int, default=16)
+    args = parser.parse_args()
+    if not 1 <= args.mib <= 1024 or not __debug__:
+        parser.error("Use 1–1024 MiB and enable Python assertions")
+    ctx = mp.get_context('spawn')
+    children = [ctx.Process(target=peer, args=(str(args.library.resolve()), pipe, size))
+                for pipe, size in zip(ctx.Pipe(), (args.mib, 4))]
+    for child in children:
+        child.start()
+    try:
+        while any(p.is_alive() for p in children):
+            if any(p.exitcode not in (None, 0) for p in children):
+                raise SystemExit('Peer failed')
+            time.sleep(.25)
+        if any(p.exitcode for p in children):
+            raise SystemExit('Peer failed')
+    finally:
+        for child in children:
+            if child.is_alive():
+                child.terminate()
+            child.join()
