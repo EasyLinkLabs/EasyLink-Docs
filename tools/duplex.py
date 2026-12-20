@@ -1,7 +1,9 @@
 """Test two independent local EasyLink-Core libraries on a trusted LAN.
 
-Both peers use the production C ABI, multicast, HTTPS and temporary test
-directories. Accept only the expected one-file challenge. No user files.
+Both peers use the production C ABI, HTTPS and temporary test directories.
+By default, require multicast discovery. --loopback tests the receiver's
+127.0.0.1 address directly instead; native listeners may still announce.
+Accept only the expected one-file challenge. No user files.
 """
 import argparse
 import ctypes as c
@@ -40,7 +42,7 @@ class Job:
             raise RuntimeError("Could not respond to a file request")
 
 
-def peer(library, pipe, amount):
+def peer(library, pipe, amount, loopback):
     lib = c.CDLL(library)
     for name, args, result in [
         ('el_start_v1', [c.c_char_p], c.c_void_p),
@@ -72,24 +74,29 @@ def peer(library, pipe, amount):
         while not (identity := rx.event()):
             pause()
         assert identity['type'] == 'listening'
-        pipe.send((identity['fingerprint'], file.name, file.stat().st_size, digest.digest(), alias))
+        pipe.send((identity['fingerprint'], file.name, file.stat().st_size, digest.digest(), alias,
+                   identity['port']))
         if not pipe.poll(60):
             raise TimeoutError("Other process not ready")
-        pin, name, size, expected, other = pipe.recv()
-        scan = Job(stack, lib, action='scan')
-        match = None
-        while True:
-            msg = scan.event()
-            if msg.get('type') == 'finished':
-                break
-            if msg.get('type') == 'peer':
-                assert msg['fingerprint'] != identity['fingerprint']
-                if msg['fingerprint'] == pin and msg['alias'] == other:
-                    match = msg['endpoint']
-            pause()
-        if not match:
-            raise RuntimeError("No multicast discovery. Check LAN permissions.")
-        print(f'{amount} MiB: discovered peer, no self entry', flush=True)
+        pin, name, size, expected, other, port = pipe.recv()
+        if loopback:
+            match = f'127.0.0.1:{port}'
+            print('Direct HTTPS loopback. Discovery not tested in this run.', flush=True)
+        else:
+            scan = Job(stack, lib, action='scan')
+            match = None
+            while True:
+                msg = scan.event()
+                if msg.get('type') == 'finished':
+                    break
+                if msg.get('type') == 'peer':
+                    assert msg['fingerprint'] != identity['fingerprint']
+                    if msg['fingerprint'] == pin and msg['alias'] == other:
+                        match = msg['endpoint']
+                pause()
+            if not match:
+                raise RuntimeError("No multicast discovery. Check LAN permissions.")
+            print(f'{amount} MiB: discovered peer, no self entry', flush=True)
         tx = Job(stack, lib, action='send', alias=alias, endpoint=match,
                  fingerprint=pin, files=[str(file)])
         states = {}
@@ -125,12 +132,15 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('library', type=Path)
     parser.add_argument('--mib', type=int, default=16)
+    parser.add_argument('--reverse-mib', type=int, default=4)
+    parser.add_argument('--loopback', action='store_true',
+                        help='test pinned HTTPS via 127.0.0.1 without requiring multicast')
     args = parser.parse_args()
-    if not 1 <= args.mib <= 1024 or not __debug__:
+    if not (1 <= args.mib <= 1024 and 1 <= args.reverse_mib <= 1024 and __debug__):
         parser.error("Use 1–1024 MiB and enable Python assertions")
     ctx = mp.get_context('spawn')
-    children = [ctx.Process(target=peer, args=(str(args.library.resolve()), pipe, size))
-                for pipe, size in zip(ctx.Pipe(), (args.mib, 4))]
+    children = [ctx.Process(target=peer, args=(str(args.library.resolve()), pipe, size, args.loopback))
+                for pipe, size in zip(ctx.Pipe(), (args.mib, args.reverse_mib))]
     for child in children:
         child.start()
     try:

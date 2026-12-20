@@ -1,0 +1,66 @@
+name: Two-process file transfer
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/duplex.py'
+      - '.github/workflows/duplex.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: ${{ matrix.runner }} · 64 MiB each way
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2022
+            library: easylink_core.dll
+          - runner: macos-15
+            library: libeasylink_core.dylib
+          - runner: ubuntu-24.04
+            library: libeasylink_core.so
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: '1'
+      CORE: EasyLink-Core/target/release/${{ matrix.library }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: EasyLinkLabs/EasyLink-Core
+          ref: aeaa30842f97706dac5579115399207baf0f0a26
+          path: EasyLink-Core
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
+      - name: Prepare pinned LocalSend and Rust sources
+        run: |
+          rustc -Vv
+          sh EasyLink-Core/prepare.sh
+          git -C EasyLink-Core rev-parse HEAD
+          git -C EasyLink-Core/.upstream rev-parse HEAD
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            EasyLink-Core/target/release
+          key: duplex-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('EasyLink-Core/Cargo.lock', 'EasyLink-Core/src/**/*.rs') }}
+      - name: Build native release library
+        working-directory: EasyLink-Core
+        run: cargo build --locked --release --lib
+      - name: Verify HTTPS loopback without relying on multicast
+        run: python tools/duplex.py "$CORE" --mib 64 --reverse-mib 64 --loopback
+      - name: Verify multicast discovery and bidirectional HTTPS on the same host
+        run: python tools/duplex.py "$CORE" --mib 64 --reverse-mib 64
