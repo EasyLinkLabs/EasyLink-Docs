@@ -1,0 +1,32 @@
+name: Windows release lifecycle
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/windows.yml'
+      - 'tools/windows/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    if: github.repository == 'EasyLinkLabs/EasyLink-Docs' && github.ref == 'refs/heads/main'
+    runs-on: windows-2022
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/windows
+      - name: Pin latest public release metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/EasyLinkLabs/EasyLink/releases/latest > "$env:RUNNER_TEMP/latest.json"
+      - name: Verify release, install, launch, reinstall and uninstall
+        run: .\tools\windows\lifecycle.ps1
