@@ -2,8 +2,7 @@
 set -euo pipefail
 cd "$RUNNER_TEMP"
 # Resolve the same "latest" release as the download button, then pin its tag.
-curl --proto '=https' --fail --silent --show-error --retry 3 \
-  https://api.github.com/repos/EasyLinkLabs/EasyLink/releases/latest -o release.json
+gh api repos/EasyLinkLabs/EasyLink/releases/latest > release.json
 tag=$(jq -er 'select(.draft == false and .prerelease == false) | .tag_name' release.json)
 [[ "$tag" =~ ^build-[0-9]+$ ]]
 digest=$(jq -er '
