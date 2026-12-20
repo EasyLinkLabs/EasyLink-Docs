@@ -6,6 +6,20 @@
 - [两端安装包构建](https://github.com/EasyLinkLabs/EasyLink/actions/runs/50649066054) · [Apple 构建](https://github.com/EasyLinkLabs/EasyLink/actions/runs/50649066027) · [安装和更新说明](https://github.com/EasyLinkLabs/EasyLink/blob/main/BUILDS.md)
 - 实验客户端单独固定 [87f4a93](https://github.com/EasyLinkLabs/EasyLink/tree/87f4a930b41a4f222918d02fcd00a4e59ba60b03)。其额外授权开关和系统设备尚未并入官网安装包。
 
+## 安装与分发
+
+[build-5](https://github.com/EasyLinkLabs/EasyLink/releases/tag/build-5) 由[自动发布任务](https://github.com/EasyLinkLabs/EasyLink/actions/runs/50650085216)从同一次构建提取两个安装包及校验清单。通过[官网部署](https://github.com/EasyLinkLabs/EasyLink-Web/actions/runs/50650173864)的页面直链下载，字节数和 SHA-256 同时与发布记录及清单匹配。以下数值只对应 build-5，官网会继续指向最新成对发布。
+
+| 文件 | 字节数 | SHA-256 |
+| --- | --- | --- |
+| EasyLink-Android.apk | 93,876,495 | `845b909e964da97d22536edc977592451263f8ca6914c1cef482e7fc300fc304` |
+| EasyLink-Setup-x64.exe | 20,061,496 | `abda1c2965f77385686ce8a85c339b8ec719a415d3c0e17c09425c40b92c5f73` |
+
+- 官网 HTML 与提交版本一致，在 320～1440 像素的十种宽度下核对了按钮、展开后的帮助和页内链接。APK 含两套 64 位核心和 WebRTC 库，核对五种启动图标及自适应图标。Windows 安装程序核对了七种图标尺寸。
+- [Windows Server 2022](https://github.com/EasyLinkLabs/EasyLink-Docs/actions/runs/50650156583) 安装公开 EXE、同版本覆盖安装各一次，两次都显示可响应的主窗口并正常关闭。卸载后测试目录内不留程序文件，无对应的安装注册项。未测试跨版本升级。
+- [安卓 build-5 复测](https://github.com/EasyLinkLabs/EasyLink-Docs/actions/runs/50650286792)在 Android 15 x86_64 模拟器中成功接收了 1 MiB 合成文件，打开文件页和音视频预览入口无需授权相机或录音。收件箱的「另存为」在打开系统选择器之前失败。若这个版本中有唯一副本，请勿卸载或清除数据。
+- [Apple 工作流](https://github.com/EasyLinkLabs/EasyLink/actions/runs/50649066027)通过 Mac 临时签名启动、iPhone 模拟器安装运行与卸载、iPhone 真机目标未签名编译。三个构建都检查了原生接口，iOS 额外检查分享扩展。没有测试跨设备、实际相机和系统签名授权。
+
 ## 文件与连接
 
 | 检查 | 结果及适用范围 |
@@ -13,7 +27,7 @@
 | [Rust 格式、测试和 Clippy](https://github.com/EasyLinkLabs/EasyLink-Core/actions/runs/50649452183) | Linux 核心 19 项单元测试和 6 项集成测试通过。包括校验失败、同名保存、取消、空间检查和接口行为。 |
 | Flutter 分析及测试 | Flutter 3.41.9，Linux 调用真实 Rust 动态库并启用组播检查，43 项通过。包含二维码过期、指纹不符、一次性邀请、用户拒收、传输、后台停止和控件操作测试。未指定原生库时有 4 项原生测试跳过。 |
 | [官方 LocalSend 1.19.1](localsend-check.md) | 隔离的 Linux 网络内与官方 CLI 互发单文件和三文件批量，四组通过。未覆盖官方移动端和桌面图形界面。 |
-| [Windows、macOS、Ubuntu 同机双进程](https://github.com/EasyLinkLabs/EasyLink-Docs/actions/runs/50648808203) | 三者通过回环 HTTPS 双向各 64 MiB 的完整性和进度终值核验。Windows 和 Ubuntu 还通过组播发现后双向互传。**macOS 两轮均未互相发现**，工作流将这个特定结果记为警告。原因未定。 |
+| [Windows、macOS、Ubuntu 同机双进程](https://github.com/EasyLinkLabs/EasyLink-Docs/actions/runs/50648808203) | 三者通过回环 HTTPS 双向各 64 MiB 的完整性和进度终值核验。Windows 和 Ubuntu 还通过组播发现后双向互传。**macOS 多轮均未互相发现**，工作流明确记录警告。[另一次独立试验](https://github.com/EasyLinkLabs/EasyLink-Docs/actions/runs/50651017893/job/156292359597)在同一构建机使用标准库测本机 IPv4 组播回送，返回 EHOSTUNREACH。未确定是路由、权限还是其他环境因素，不能推断真实 Mac 的结果。 |
 | 手机扫码发送 | 用完整指纹绑定设备信息请求，核对后仍需确认发送。实际相机和跨网卡选择尚待真机验证。 |
 | 电脑发件，手机扫码接收 | 本机对真实原生接收器完成短期 TLS 邀请、双向 TLS 探测和匹配。同一邀请重复使用、错误口令、错误证书、过期和非私网地址均被拒绝。验证期间没有发送文件或自动批准收件。 |
 
@@ -52,6 +66,7 @@ python3 -m venv ../easylink-test-venv
 | Windows 实验版 | [Android 伴侣和 Windows x64 集成检查](https://github.com/EasyLinkLabs/EasyLink-Drivers/actions/runs/50649256298)通过，包含双方单独授权、原生管道和打包后的动态库配对测试。仅测试独立实验客户端。 |
 | Windows 摄像头 | [未注册 COM 激活和管道测试](https://github.com/EasyLinkLabs/EasyLink-Drivers/actions/runs/50647877968)检查 NV12 媒体描述、分片和用户身份。未注册到真实系统。 |
 | Windows 麦克风 | [WDK 与 WASAPI 构建](https://github.com/EasyLinkLabs/EasyLink-Drivers/actions/runs/50648209241)通过 x64 SYS 编译和队列检查。尚需解决专用播放端的其他进程访问、跨用户隔离和正式驱动签名。 |
+| Mac 联合实验版 | [Xcode 无签名构建与授权验证](https://github.com/EasyLinkLabs/EasyLink-Drivers/actions/runs/50650223136)加载了视频、音频和 arm64 核心。12 项授权和预览测试、安装目录内动态库的一次性 TLS 配对与双向消息通过。视频使用合成 NV12 输入，测试写入端只用内存。 |
 | Mac 摄像头 | [CMIO 构建及像素测试](https://github.com/EasyLinkLabs/EasyLink-Drivers/actions/runs/50647893750)覆盖 BGRA、时间戳、黑帧与过期帧。未授权或安装扩展。 |
 | Mac 麦克风 | [双架构 HAL 构建](https://github.com/EasyLinkLabs/EasyLink-Drivers/actions/runs/50647983998)及[真实 SDK 合成 PCM 测试](https://github.com/EasyLinkLabs/EasyLink-Drivers/actions/runs/50649044455)通过。尚需验证签名进程、沙盒身份查询和真实收音。 |
 
