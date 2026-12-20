@@ -2,23 +2,24 @@
 
 **当前可公开试用 Android 与 Windows 上的文件互传和易连内音视频预览。** 四端安装与真机互传尚未验收。会议软件的系统输入仍在实验阶段，不能按完整 1.0 发布。
 
-- [官网与下载](https://easylinklabs.github.io/EasyLink-Web/) · [客户端 6488de8](https://github.com/EasyLinkLabs/EasyLink/tree/6488de8b483593b5f9c566fff73e4034572d33d3) · [核心 aeaa308](https://github.com/EasyLinkLabs/EasyLink-Core/tree/aeaa30842f97706dac5579115399207baf0f0a26)
-- [两端安装包构建](https://github.com/EasyLinkLabs/EasyLink/actions/runs/50649066054) · [Apple 构建](https://github.com/EasyLinkLabs/EasyLink/actions/runs/50649066027) · [安装和更新说明](https://github.com/EasyLinkLabs/EasyLink/blob/main/BUILDS.md)
+- [官网与下载](https://easylinklabs.github.io/EasyLink-Web/) · [客户端 e4c403a](https://github.com/EasyLinkLabs/EasyLink/tree/e4c403a6bb034c1122d49ab9bb77271035b8d707) · [核心 aeaa308](https://github.com/EasyLinkLabs/EasyLink-Core/tree/aeaa30842f97706dac5579115399207baf0f0a26)
+- [两端安装包构建](https://github.com/EasyLinkLabs/EasyLink/actions/runs/50650827484) · [Apple 构建](https://github.com/EasyLinkLabs/EasyLink/actions/runs/50650827449) · [安装和更新说明](https://github.com/EasyLinkLabs/EasyLink/blob/main/BUILDS.md)
 - 实验客户端单独固定 [87f4a93](https://github.com/EasyLinkLabs/EasyLink/tree/87f4a930b41a4f222918d02fcd00a4e59ba60b03)。其额外授权开关和系统设备尚未并入官网安装包。
 
 ## 安装与分发
 
-[build-5](https://github.com/EasyLinkLabs/EasyLink/releases/tag/build-5) 由[自动发布任务](https://github.com/EasyLinkLabs/EasyLink/actions/runs/50650085216)从同一次构建提取两个安装包及校验清单。通过[官网部署](https://github.com/EasyLinkLabs/EasyLink-Web/actions/runs/50650173864)的页面直链下载，字节数和 SHA-256 同时与发布记录及清单匹配。以下数值只对应 build-5，官网会继续指向最新成对发布。
+[build-6](https://github.com/EasyLinkLabs/EasyLink/releases/tag/build-6) 由[自动发布任务](https://github.com/EasyLinkLabs/EasyLink/actions/runs/50652229357)从同一次构建提取两个安装包及校验清单。通过[官网部署](https://github.com/EasyLinkLabs/EasyLink-Web/actions/runs/50652329014)的页面直链下载，字节数和 SHA-256 同时与发布记录及清单匹配。以下数值只对应 build-6，官网会继续指向最新成对发布。
 
 | 文件 | 字节数 | SHA-256 |
 | --- | --- | --- |
-| EasyLink-Android.apk | 93,876,495 | `845b909e964da97d22536edc977592451263f8ca6914c1cef482e7fc300fc304` |
-| EasyLink-Setup-x64.exe | 20,061,496 | `abda1c2965f77385686ce8a85c339b8ec719a415d3c0e17c09425c40b92c5f73` |
+| EasyLink-Android.apk | 93,876,495 | `8518e590a0f1b8e6708c6118fef1f7f5df7531fba945e042f14f9a192d54b80b` |
+| EasyLink-Setup-x64.exe | 20,061,820 | `a1aa7bdf8749df1d188eae85e9a8c62278568772a004645c38e65a8a8ceecf32` |
 
 - 官网 HTML 与提交版本一致，在 320～1440 像素的十种宽度下核对了按钮、展开后的帮助和页内链接。APK 含两套 64 位核心和 WebRTC 库，核对五种启动图标及自适应图标。Windows 安装程序核对了七种图标尺寸。
-- [Windows Server 2022](https://github.com/EasyLinkLabs/EasyLink-Docs/actions/runs/50650156583) 安装公开 EXE、同版本覆盖安装各一次，两次都显示可响应的主窗口并正常关闭。卸载后测试目录内不留程序文件，无对应的安装注册项。未测试跨版本升级。
-- [安卓 build-5 复测](https://github.com/EasyLinkLabs/EasyLink-Docs/actions/runs/50650286792)在 Android 15 x86_64 模拟器中成功接收了 1 MiB 合成文件，打开文件页和音视频预览入口无需授权相机或录音。收件箱的「另存为」在打开系统选择器之前失败。若这个版本中有唯一副本，请勿卸载或清除数据。
-- [Apple 工作流](https://github.com/EasyLinkLabs/EasyLink/actions/runs/50649066027)通过 Mac 临时签名启动、iPhone 模拟器安装运行与卸载、iPhone 真机目标未签名编译。三个构建都检查了原生接口，iOS 额外检查分享扩展。没有测试跨设备、实际相机和系统签名授权。
+- [Windows Server 2022](https://github.com/EasyLinkLabs/EasyLink-Docs/actions/runs/50652795660) 安装公开 EXE、同版本覆盖安装各一次，两次都显示可响应的主窗口并正常关闭。卸载后测试目录内不留程序文件，无对应的安装注册项。未测试跨版本升级。
+- [安卓 build-6 发布前验证](https://github.com/EasyLinkLabs/EasyLink/actions/runs/50650827484/job/156294648634)在独立 Android 15 模拟器上安装本次 APK。首次打开文件页和预览入口无需相机或录音授权。经 ADB 端口转发进行 HTTPS 收件，安卓点接收，从收件箱调用系统「另存为」，核对下载目录内文件的全部 1,048,576 字节，SHA-256 一致。ADB 仅用于自动化测试，日常使用无需开启调试。随后[从公开 Release 重新下载](https://github.com/EasyLinkLabs/EasyLink-Docs/actions/runs/50652328810)，用同一摘要的 APK 独立复跑全程通过。此项未验证无线网络自动发现。
+- [安卓 build-5 复测](https://github.com/EasyLinkLabs/EasyLink-Docs/actions/runs/50650286792)在 Android 15 x86_64 模拟器中成功接收了 1 MiB 合成文件，打开文件页和音视频预览入口无需授权相机或录音。收件箱的「另存为」在打开系统选择器之前失败。build-6 只在平台接口传递文件名，在应用内定位并校验文件，新增根目录别名与符号链接测试，5 项 Android JVM 用例通过。若旧版中有唯一副本，请勿卸载或清除数据。
+- [Apple 工作流](https://github.com/EasyLinkLabs/EasyLink/actions/runs/50650827449)通过 Mac 临时签名启动、iPhone 模拟器安装运行与卸载、iPhone 真机目标未签名编译。三个构建都检查了原生接口，iOS 额外检查分享扩展。没有测试跨设备、实际相机和系统签名授权。
 
 ## 文件与连接
 
