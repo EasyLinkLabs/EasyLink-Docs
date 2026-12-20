@@ -76,7 +76,8 @@ def label(node):
 def screen_state(items):
     allowed = ['收到文件请求', SENDER, FILENAME, '接收', '拒绝', '显示收件码',
                '允许接收文件', '收件箱', '已收到 1 个文件', '另存为', '已收文件',
-               '秒后过期', '关闭', '已开启', '开启后', '下载', 'Downloads', 'Save']
+               '秒后过期', '关闭', '已开启', '开启后', '下载', 'Downloads', 'Save', 'SAVE',
+               '暂时无法另存', '文件已另存', '正在处理', '没有可打开此文件的应用']
     return [key for key in allowed if any(key in label(n) for n in items)]
 
 
@@ -201,15 +202,30 @@ def export(payload):
     find('已收文件')
     find(FILENAME)
     tap(find('另存为', exact=True))
-    # The stock DocumentsUI on an empty AVD defaults to Downloads.
-    for _ in range(8):
-        choices = [n for n in nodes() if n.get('package', '').endswith('.documentsui')
-                   and label(n).lower() == 'save' and n.get('enabled') == 'true']
-        if len(choices) == 1:
+    passed('Opened inbox and selected the received file for export')
+    # Match either AOSP or Google DocumentsUI. Text and content-desc can
+    # duplicate each other, and the actual text can be upper case.
+    for attempt in range(6):
+        items = nodes()
+        system = [n for n in items if n.get('package', '').endswith('.documentsui')]
+        if any('暂时无法另存' in label(n) for n in items):
+            raise RuntimeError('APK reported 暂时无法另存 before selecting a destination')
+        choices = [n for n in system if n.get('enabled') == 'true' and (
+            n.get('resource-id') in ('android:id/button1', 'com.android.documentsui:id/save_button')
+            or any(n.get(key, '').lower() in ('save', '保存') for key in ('text', 'content-desc')))]
+        if attempt < 2:
+            print('DocumentsUI nodes:', len(system), 'Save controls:', len(choices),
+                  'markers:', screen_state(items))
+        if choices:
             tap(choices[0])
             break
+        if not system and any(label(n) == '收件箱' for n in items):
+            print('No DocumentsUI activity, retrying export once from the inbox')
+            tap(find('收件箱', exact=True))
+            tap(find('另存为', exact=True))
+        time.sleep(.35)
     else:
-        raise RuntimeError(f'System Save button unavailable. Markers: {screen_state(nodes())}')
+        raise RuntimeError('System Save button unavailable')
     for _ in range(20):
         data = subprocess.run(['adb', '-s', SERIAL, 'exec-out', 'cat', '/sdcard/Download/' + FILENAME],
                               capture_output=True, timeout=10).stdout
