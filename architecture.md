@@ -43,6 +43,20 @@
 4. [Windows 输出实现](https://github.com/EasyLinkLabs/EasyLink-Drivers/blob/main/windows/audio/README.md)核对硬件标识、驱动版本、签名目录、端点配对和默认播放路由。无法确定设备或独占打开失败时拒绝输出，路由改变时停止。用户自行安装和移除标准版 VB-CABLE，遵守[厂商许可](https://vb-audio.com/Services/licensing.htm)。自研 WaveRT、Mac CMIO 和 HAL 均为单独的实验项目。
 5. 静音可恢复，清空待播放的旧音频。电脑关闭输出后仍可手动试听。手机撤权则停止声音采集，单独开麦的会话结束，音画同时使用时可保留视频。无法安全地单独停止声音时结束整个会话。断开后需要重新配对和确认。
 
+## v0.6 的 Apple 文件发现和分享
+
+- Mac 和 iPhone 使用同一份 [AppleDiscovery.swift](https://github.com/EasyLinkLabs/EasyLink/blob/main/app/apple/AppleDiscovery.swift)。接收端在真实 HTTPS 服务绑定端口后才发布 `_easylink._tcp`，使用随机服务名。TXT 仅含版本、公开指纹、别名、图标，不发布私钥和文件信息。关闭接收时停止发布。iPhone 退后台暂停 Bonjour，回前台仅恢复仍受用户允许的接收广播。
+- 接收服务和搜索各自控制。Bonjour 与已有 LocalSend 发现并行，重复指纹仅显示一次，本机指纹、过期搜索回调、非私网 IPv4 和无效端口都会被排除。普通组播提前失败时保留剩余的八秒查找时间。设备信息来自网络声明，发送时仍要按证书指纹验证，接收方需要确认。扫码转交设备信息的流程保持独立。
+- iPhone 的系统分享扩展用 App Group 暂存每批文件，成功后才对主应用可见。iOS 14 及以上另有 PHPicker，只对用户所选媒体建立私有副本。导入遇到正在传输或系统界面时延后，添加到文件列表不触发发送。收件预览、导出和分享只接受应用收件目录中的普通文件名，并交给系统临时快照。Mac 调用 Finder 定位已收文件。
+- Apple 的网络权限、文件选择、系统分享和扫码需在真实设备上分别验收。开发工作流使用回环地址验证两端 HTTPS 传输，在模拟器里无需 App Group 或照片权限，不能证明局域网发现和所有系统界面可用。
+
+## v0.6 的 Mac 会议设备
+
+1. [Mac 构建](https://github.com/EasyLinkLabs/EasyLink/blob/main/.github/workflows/apple.yml)固定原生组件版本。Flutter WebRTC 的 Mac 副本在远端音频轨道交给 Dart 前先关闭外放。摄像头和麦克风使用各自的输出通道。手机端独立授权、Mac 手动开启、接收轨道匹配和短时续期缺一不可。
+2. 只有使用同一团队签名、已配置 App Group 并获系统批准的应用才能启用 [CMIO 虚拟摄像头](https://github.com/EasyLinkLabs/EasyLink-Drivers/blob/main/macos/camera/README.md)。它接收手机画面，旋转、镜像、等比缩放并填充到 1280 × 720 BGRA。无新画面时输出黑帧。
+3. [HAL 麦克风](https://github.com/EasyLinkLabs/EasyLink-Drivers/blob/main/macos/audio/README.md)以独立 PKG 提供。授权的客户端将远端音频转换为 48 kHz 单声道 PCM，使用专用写入接口。开启输出时关闭电脑试听。授权、身份或轨道失效后停止，过期音频清零。其他已获系统相机或麦克风权限的应用也可能读取输出。
+4. 切换到会议窗口允许共享继续。隐藏或最小化、睡眠或切换系统会话会中断。系统摄像头扩展仅由用户明确操作启用或停用。临时签名应用无法激活它，也不能向 HAL 写入。真实设备、系统批准和会议软件收发仍需单独验证。
+
 ## 版本与分发
 
-客户端工作流锁定核心和 Windows 音视频源码提交，Rust 核心锁定 LocalSend 提交。独立实验客户端另有基准版本。升级前需检查接口变动并运行跨语言与双端测试。Android 和 Windows 构建成功后统一校验并发布，官网使用稳定的附件名。Apple 验证和实验组件独立构建。详见[v0.5 验证记录](preview-05.md)和[正式分发要求](https://github.com/EasyLinkLabs/EasyLink-Drivers/blob/main/docs/distribution.md)。
+客户端工作流锁定核心和 Windows 音视频源码提交，Rust 核心锁定 LocalSend 提交。独立实验客户端另有基准版本。升级前需检查接口变动并运行跨语言与双端测试。Android 和 Windows 构建成功后统一校验并发布，官网使用稳定的附件名。Apple 验证和实验组件独立构建。详见[v0.6 验证记录](preview-06.md)和[正式分发要求](https://github.com/EasyLinkLabs/EasyLink-Drivers/blob/main/docs/distribution.md)。
