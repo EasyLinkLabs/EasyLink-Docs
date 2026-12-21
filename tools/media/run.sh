@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+set -euo pipefail
+[[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
+[[ "${EASYLINK_AUDIO_CI:-}" =~ ^[0-9a-f]{32}$ ]]
+apk=EasyLink/app/build/app/outputs/flutter-apk/app-debug.apk
+test -f "$apk"
+if [[ ! -w /dev/kvm ]]; then
+  sudo apt-get update -qq
+  sudo apt-get install -y --no-install-recommends acl
+  sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+fi
+image='system-images;android-35;google_apis;x86_64'
+export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+sdkmanager "emulator" "platform-tools" "$image" >/dev/null
+export ANDROID_AVD_HOME="$RUNNER_TEMP/audio-avd"
+mkdir -p "$ANDROID_AVD_HOME"
+echo no | avdmanager create avd -n EasyLinkAudioCI -k "$image" --device pixel_6
+if [[ ! -f "$ANDROID_AVD_HOME/EasyLinkAudioCI.ini" ]]; then
+  profile=$(find "$HOME" -name EasyLinkAudioCI.ini -print -quit)
+  test -f "$profile"
+  ANDROID_AVD_HOME="$(dirname "$profile")"
+fi
+serial=emulator-5570
+adb start-server
+if adb devices | grep -q '^emulator-5570[[:space:]]'; then exit 1; fi
+"$ANDROID_HOME/emulator/emulator" -avd EasyLinkAudioCI -port 5570 \
+  -no-window -no-snapshot -wipe-data -no-boot-anim -noaudio -gpu swiftshader_indirect \
+  -camera-front none -camera-back none -memory 4096 -cores 2 \
+  > "$RUNNER_TEMP/audio-avd.log" 2>&1 &
+emu=$!
+trap 'kill "$emu" 2>/dev/null || true' EXIT
+device() { adb -s "$serial" "$@"; }
+prop() { device shell getprop "$1" | tr -d '\r'; }
+for _ in {1..150}; do
+  kill -0 "$emu"
+  if [[ "$(prop sys.boot_completed 2>/dev/null || true)" == 1 ]]; then break; fi
+  sleep 2
+done
+[[ "$(prop sys.boot_completed)" == 1 && "$(prop ro.boot.qemu)" == 1 ]]
+[[ "$(prop ro.build.version.sdk)" == 35 && "$(prop ro.product.cpu.abi)" == x86_64 ]]
+device emu avd name | tr -d '\r' | grep -Fx EasyLinkAudioCI
+pkg=io.easylinklabs.easylink
+device install -t "$apk"
+device shell input keyevent KEYCODE_WAKEUP
+device shell wm dismiss-keyguard
+device shell pm grant "$pkg" android.permission.RECORD_AUDIO
+check_permissions() {
+  local state
+  state="$(device shell dumpsys package "$pkg")"
+  grep -Fq 'android.permission.RECORD_AUDIO: granted=true' <<< "$state"
+  grep -Fq 'android.permission.CAMERA: granted=false' <<< "$state"
+}
+check_permissions
+device shell "run-as $pkg sh -c 'mkdir -p files && echo $EASYLINK_AUDIO_CI > files/audio-ci-once'"
+device shell am start -W -n "$pkg/.MainActivity" >/dev/null
+last=''
+for _ in {1..120}; do
+  kill -0 "$emu"
+  stage="$(device shell run-as "$pkg" cat files/audio-ci-status 2>/dev/null | tr -d '\r\n' || true)"
+  if [[ "$last" != "$stage" && "$stage" =~ ^[A-Z_]+$ ]]; then
+    printf 'Probe stage %s\n' "$stage"
+    last="$stage"
+  fi
+  case "$stage" in
+    FAILED_*) exit 1 ;;
+    RELEASED) break ;;
+  esac
+  sleep 1
+done
+[[ "$last" == RELEASED ]]
+check_permissions
+# No raw logs, SDP, sound or APK are exported from this job.
+for _ in {1..15}; do
+  ops="$(device shell cmd appops get "$pkg" RECORD_AUDIO)"
+  if [[ "$ops" == *time=* && "$ops" != *running* ]]; then
+    echo 'Android recorded microphone access and released it. Camera permission remained denied.'
+    exit 0
+  fi
+  sleep 1
+done
+echo 'Could not verify completed microphone access through Android AppOps.' >&2
+exit 1
