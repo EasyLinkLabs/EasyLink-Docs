@@ -1,4 +1,4 @@
-name: Android WebRTC audio on emulator
+name: Android WebRTC on emulator
 on:
   push:
     branches: [main]
@@ -11,7 +11,13 @@ permissions:
   contents: read
 
 jobs:
-  audio:
+  media:
+    strategy:
+      fail-fast: false
+      matrix:
+        source: [audio, video]
+    env:
+      PROBE_SOURCE: ${{ matrix.source }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -46,12 +52,12 @@ jobs:
           set -o pipefail
           build_audio_apk() {
             flutter build apk --debug --no-pub --target=lib/audio_ci.dart --target-platform android-x64 \
-              --dart-define="EASYLINK_AUDIO_CI=$nonce"
+              --dart-define="EASYLINK_AUDIO_CI=$nonce" --dart-define="PROBE_SOURCE=$PROBE_SOURCE"
           }
           if ! build_audio_apk 2>&1 | tee "$RUNNER_TEMP/audio-build.log"; then
             grep -q 'Received status code 429' "$RUNNER_TEMP/audio-build.log" || exit 1
             sleep 60
             build_audio_apk
           fi
-      - name: Exercise microphone-only sharing in a silent Android 15 AVD
+      - name: Exercise one media source in a silent Android 15 AVD
         run: bash tools/media/run.sh

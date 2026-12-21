@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-trap 'echo "Android audio check failed at run.sh line $LINENO" >&2' ERR
+trap 'echo "Android media check failed at run.sh line $LINENO" >&2' ERR
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
 [[ "${EASYLINK_AUDIO_CI:-}" =~ ^[0-9a-f]{32}$ ]]
 apk=EasyLink/app/build/app/outputs/flutter-apk/app-debug.apk
@@ -21,12 +21,17 @@ if [[ ! -f "$ANDROID_AVD_HOME/EasyLinkAudioCI.ini" ]]; then
   test -f "$profile"
   ANDROID_AVD_HOME="$(dirname "$profile")"
 fi
+case "$PROBE_SOURCE" in
+  audio) front=none; grant=RECORD_AUDIO; denied=CAMERA ;;
+  video) front=emulated; grant=CAMERA; denied=RECORD_AUDIO ;;
+  *) exit 1 ;;
+esac
 serial=emulator-5570
 adb start-server
 if adb devices | grep -q '^emulator-5570[[:space:]]'; then exit 1; fi
 "$ANDROID_HOME/emulator/emulator" -avd EasyLinkAudioCI -port 5570 \
   -no-window -no-snapshot -wipe-data -no-boot-anim -noaudio -gpu swiftshader_indirect \
-  -camera-front none -camera-back none -memory 4096 -cores 2 \
+  -camera-front "$front" -camera-back none -memory 4096 -cores 2 \
   > "$RUNNER_TEMP/audio-avd.log" 2>&1 &
 emu=$!
 trap 'kill "$emu" 2>/dev/null || true' EXIT
@@ -44,28 +49,26 @@ pkg=io.easylinklabs.easylink
 device install -t "$apk"
 device shell input keyevent KEYCODE_WAKEUP
 device shell wm dismiss-keyguard
-echo 'Granting only RECORD_AUDIO on the disposable AVD.'
-device shell pm grant "$pkg" android.permission.RECORD_AUDIO
+echo "Granting only $grant on the disposable AVD."
+device shell pm grant "$pkg" "android.permission.$grant"
 check_permissions() {
-  local state camera
+  local state ops
   state="$(device shell dumpsys package "$pkg")"
-  # Before first launch Android can omit a never-requested permission from
-  # the runtime list. Require its manifest declaration, no grant and no use.
-  grep -E 'android\.permission\.(RECORD_AUDIO|CAMERA)(:|[[:space:]]|$)' <<< "$state" || true
-  grep -Eq 'android\.permission\.RECORD_AUDIO:[[:space:]]*granted=true' <<< "$state"
-  grep -Eq '^[[:space:]]+android\.permission\.CAMERA(:|[[:space:]]|$)' <<< "$state"
-  if grep -Eq 'android\.permission\.CAMERA:[[:space:]]*granted=true' <<< "$state"; then
-    echo 'Unexpected CAMERA grant' >&2
+  grep -E 'android[.]permission[.](RECORD_AUDIO|CAMERA)(:|[[:space:]]|$)' <<< "$state" || true
+  grep -Eq "android[.]permission[.]$grant:[[:space:]]*granted=true" <<< "$state"
+  grep -Eq "^[[:space:]]+android[.]permission[.]$denied(:|[[:space:]]|$)" <<< "$state"
+  if grep -Eq "android[.]permission[.]$denied:[[:space:]]*granted=true" <<< "$state"; then
+    echo "Unexpected $denied grant" >&2
     return 1
   fi
-  camera="$(device shell cmd appops get "$pkg" CAMERA)"
-  if [[ "$camera" == *time=* || "$camera" == *running* || "$camera" == *Error* ]]; then
-    echo 'Cannot confirm unused CAMERA app-op' >&2
+  ops="$(device shell cmd appops get "$pkg" "$denied")"
+  if [[ "$ops" == *time=* || "$ops" == *running* || "$ops" == *Error* ]]; then
+    echo "Cannot confirm unused $denied app-op" >&2
     return 1
   fi
 }
 check_permissions
-echo 'Launching the one-time audio probe.'
+echo "Launching the one-time $PROBE_SOURCE probe."
 device shell "run-as $pkg sh -c 'mkdir -p files && echo $EASYLINK_AUDIO_CI > files/audio-ci-once'"
 device shell am start -W -n "$pkg/.MainActivity" >/dev/null
 last=''
@@ -79,11 +82,11 @@ for _ in {1..120}; do
   case "$stage" in
     FAILED_*)
       check_permissions
-      ops="$(device shell cmd appops get "$pkg" RECORD_AUDIO)"
+      ops="$(device shell cmd appops get "$pkg" "$grant")"
       if [[ "$ops" == *time=* || "$ops" == *running* ]]; then
-        echo 'Android AppOps saw microphone access before the probe failed.'
+        echo 'Android AppOps saw selected source access before the probe failed.'
       else
-        echo 'Android AppOps did not confirm microphone access before failure.'
+        echo 'Android AppOps did not confirm selected source access before failure.'
       fi
       exit 1 ;;
     RELEASED) break ;;
@@ -94,12 +97,12 @@ done
 check_permissions
 # No raw logs, SDP, sound or APK are exported from this job.
 for _ in {1..15}; do
-  ops="$(device shell cmd appops get "$pkg" RECORD_AUDIO)"
+  ops="$(device shell cmd appops get "$pkg" "$grant")"
   if [[ "$ops" == *time=* && "$ops" != *running* ]]; then
-    echo 'Android recorded microphone access and released it. Camera permission remained denied.'
+    echo 'Android recorded selected source access and released it. Other permission remained denied.'
     exit 0
   fi
   sleep 1
 done
-echo 'Could not verify completed microphone access through Android AppOps.' >&2
+echo 'Could not verify completed selected source access through Android AppOps.' >&2
 exit 1

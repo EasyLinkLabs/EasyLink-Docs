@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 const _dir = '/data/user/0/io.easylinklabs.easylink/files';
+const _video = String.fromEnvironment('PROBE_SOURCE') == 'video';
 const _nonce = String.fromEnvironment('EASYLINK_AUDIO_CI');
 
 void _require(bool ok) {
@@ -111,7 +112,7 @@ Future<void> main() async {
   runApp(
     const Directionality(
       textDirection: TextDirection.ltr,
-      child: Center(child: Text('CI · Android 模拟器麦克风自测')),
+      child: Center(child: Text('CI · Android 模拟器音视频自测')),
     ),
   );
   await WidgetsBinding.instance.endOfFrame;
@@ -134,21 +135,21 @@ Future<void> _exercise(void Function(String) mark) async {
   final toPhone = StreamController<SignalMessage>();
   final toViewer = StreamController<SignalMessage>();
   final descriptions = <String>{};
-  // Only exchange the two in-process peers' local, audio-only descriptions.
+  // Only exchange the two in-process peers' local, single-track descriptions.
   // The production WebRTC engine also rejects public routes and has no STUN.
   Future<void> send(
     StreamController<SignalMessage> to,
     SignalMessage message,
   ) async {
     if (message case {'sdp': String sdp, 'type': String type}) {
-      mark('CHECK_AUDIO_DESCRIPTION');
+      mark('CHECK_DESCRIPTION');
       _require(type == (to == toViewer ? 'offer' : 'answer'));
       final lines = sdp.split('\r\n');
       _require(
         lines
             .where((line) => line.startsWith('m='))
             .single
-            .startsWith('m=audio '),
+            .startsWith(_video ? 'm=video ' : 'm=audio '),
       );
       final candidates = lines.where((line) => line.startsWith('a=candidate:'));
       _require(candidates.isNotEmpty);
@@ -166,7 +167,7 @@ Future<void> _exercise(void Function(String) mark) async {
         );
       }
       descriptions.add(type);
-      mark(type == 'offer' ? 'AUDIO_OFFER' : 'AUDIO_ANSWER');
+      mark(type == 'offer' ? 'MEDIA_OFFER' : 'MEDIA_ANSWER');
     }
     to.add(message);
   }
@@ -187,9 +188,18 @@ Future<void> _exercise(void Function(String) mark) async {
   final receiver = peer(false);
   try {
     mark('REQUEST');
-    sender.request((camera: false, microphone: true), outputMicrophone: true);
+    sender.request(
+      (camera: _video, microphone: !_video),
+      outputMicrophone: !_video,
+      outputCamera: _video,
+      lowBandwidth: _video,
+    );
     await _until(() => receiver.phase == PreviewPhase.review);
-    _require(receiver.microphone && !receiver.camera && receiver.rtc == null);
+    _require(
+      receiver.microphone != _video &&
+          receiver.camera == _video &&
+          receiver.rtc == null,
+    );
     receiver.approve();
     await _until(() => sender.phase == PreviewPhase.ready);
     _require(sender.rtc == null);
@@ -200,10 +210,38 @@ Future<void> _exercise(void Function(String) mark) async {
       _require(!sender.ended && !receiver.ended);
       return sender.active &&
           receiver.active &&
-          receiver.rtc?.receivedAudio != null;
+          (_video
+              ? receiver.rtc?.receivedVideo != null
+              : receiver.rtc?.receivedAudio != null);
     });
     mark('VERIFY_TRACKS');
     _require(descriptions.containsAll(['offer', 'answer']));
+    if (_video) {
+      mark('WAIT_FOR_VIDEO');
+      _require(
+        receiver.rtc!.receivedAudio == null && !receiver.allowMicrophone,
+      );
+      await _until(() {
+        _require(sender.active && receiver.active);
+        return receiver.rtc!.firstFrame &&
+            (receiver.rtc!.stats.frames ?? 0) > 1;
+      });
+      mark('VIDEO_ONLY');
+      _require(sender.allowCamera && receiver.allowCamera && sender.canMirror);
+      final old = receiver.mirror;
+      await sender.toggleMirror();
+      await _until(() => receiver.mirror != old);
+      mark('REVOKING_CAMERA');
+      await sender.revokeCameraOutput();
+      await _until(() => !receiver.allowCamera);
+      _require(
+        !receiver.canOutputCamera && !sender.allowCamera && receiver.active,
+      );
+      sender.end();
+      await _until(() => sender.ended && receiver.ended);
+      _require(sender.rtc == null && receiver.rtc == null);
+      return;
+    }
     final audio = receiver.rtc!.receivedAudio!;
     _require(audio.kind == 'audio' && !audio.enabled);
     _require(
