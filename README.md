@@ -4,12 +4,13 @@ EasyLink 面向第一次使用跨设备传输工具的人。目标是让安卓�
 
 **[下载测试版](https://easylinklabs.github.io/EasyLink-Web/)** · [实际使用步骤](https://github.com/EasyLinkLabs/EasyLink#第一次传文件) · [安装与升级](https://github.com/EasyLinkLabs/EasyLink/blob/main/BUILDS.md)
 
-公开下载提供 Android、Windows 两个安装包。Mac 与 iPhone 仍是开发构建。v0.5 可在 Windows 11 x64 上测试手机麦克风，会议输出需要另装第三方非开源的标准版 VB-CABLE。传文件、易连内试听和摄像头均可独立使用。
+公开下载提供 Android、Windows 两个安装包。v0.6 的 Mac 与 iPhone 仍是开发构建，详见[苹果设备指南](apple.md)。Windows 11 x64 可测试手机麦克风，会议输出需要另装第三方非开源的标准版 VB-CABLE。传文件、易连内试听和摄像头均可独立使用。
 
 | 内容 | 入口 |
 | --- | --- |
 | 接下来的开发顺序 | **[当前路线图 · v0.3 至 v1.0](roadmap.md)** · [iPhone 与 Mac 的分工](roadmap.md#iphone-与-mac-的分工) |
-| 本轮交付、证据和未通过项 | **[v0.5.0 Windows 麦克风测试版](preview-05.md)** · [一个人检查麦克风](tools/windows/microphone-check.md) |
+| 本轮交付、证据和未通过项 | **[v0.6.0 苹果设备开发进展](preview-06.md)** · [苹果设备使用指南](apple.md) |
+| Windows 麦克风 | [v0.5.0 Windows 麦克风测试版](preview-05.md) · [一个人检查麦克风](tools/windows/microphone-check.md) |
 | Windows 摄像头 | [v0.4.0 摄像头测试版](preview-04.md) · [一个人检查画面](tools/windows/camera-check.md) |
 | 与官方版本互传 | [LocalSend CLI 1.19.1 双向测试](localsend-check.md) |
 | 发布前检查 | [真机验收表](acceptance.md) · [自动化检查](https://github.com/EasyLinkLabs/EasyLink-Docs/actions) |
