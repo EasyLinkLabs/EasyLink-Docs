@@ -148,6 +148,12 @@ def check_guide_hidden():
 
 def first_use():
     tap(find(GUIDE))
+    # Do not start Android's accessibility dumper during the page transition.
+    # A shell response and process check distinguish a stalled AVD from an
+    # unavailable app. Never print the tree, process ID, or network details.
+    time.sleep(2)
+    check(shell('pidof', PACKAGE), 'App exited while opening guide')
+    print('AVD and app process present after guide navigation')
     find('文件传输组件已加载')
     # This AVD has a private 10.0.x.x address, also required by receive_code().
     tap(find('重新检查网络'))

@@ -6,8 +6,10 @@ serial=emulator-5568
 export PATH="$ANDROID_HOME/platform-tools:$PATH"
 adb start-server
 if adb devices | grep -q '^emulator-5568[[:space:]]'; then exit 1; fi
+# Use Android's GLES path for a headless software GPU. This leaves the
+# installed release APK and system permissions unchanged.
 "$ANDROID_HOME/emulator/emulator" -avd EasyLinkCI -port 5568 \
-  -no-window -no-snapshot -no-boot-anim -noaudio -gpu swiftshader_indirect \
+  -no-window -no-snapshot -no-boot-anim -noaudio -gpu swiftshader -feature -Vulkan \
   -camera-front none -camera-back none -memory 4096 -cores 2 \
   > "$RUNNER_TEMP/avd.log" 2>&1 &
 emu=$!
