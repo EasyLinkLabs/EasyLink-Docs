@@ -21,7 +21,15 @@ SYNTHETIC_MIC = """
   };
   const SourceContext = window.AudioContext;
   const forbidden = () => { throw new Error('Unexpected recording or playback'); };
-  for (const key of ['AudioContext','Audio','MediaRecorder']) window[key] = forbidden;
+  audit.contexts = [];
+  window.AudioContext = class SilentOnly extends SourceContext {
+    constructor(config) {
+      if (config?.sinkId?.type !== 'none') forbidden();
+      super(config);
+      audit.contexts.push(this);
+    }
+  };
+  for (const key of ['Audio','MediaRecorder']) window[key] = forbidden;
   HTMLMediaElement.prototype.play = forbidden;
   audit.devices = [
     {...mic, label:'Microphone (Realtek)', deviceId:'physical'},
@@ -81,6 +89,7 @@ def released(page):
     expect(page.locator("#signal")).to_have_text("已停止")
     assert page.evaluate("""() => !document.querySelector('audio, video') &&
         audit.track?.readyState === 'ended' &&
+        audit.contexts.every(c => c.sinkId.type === 'none' && c.state === 'closed') &&
         audit.peers.every(p => p.connectionState === 'closed')""")
 
 

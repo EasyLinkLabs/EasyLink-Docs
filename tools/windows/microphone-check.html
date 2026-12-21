@@ -243,6 +243,11 @@ function finish(s, message = '自检已停止，麦克风已关闭。', tone = '
   current = null;
   clearInterval(s.timer);
   clearTimeout(s.deadline);
+  s.source?.disconnect();
+  s.analyser?.disconnect();
+  s.silence?.disconnect();
+  s.samples?.fill(0);
+  if (s.context && s.context.state !== 'closed') s.context.close();
   for (const track of [...(s.stream?.getTracks() ?? []), ...(s.remote?.getTracks() ?? [])]) {
     track.stop();
   }
@@ -271,8 +276,7 @@ function clock(ms) {
   return pad(Math.floor(seconds / 60)) + ':' + pad(seconds % 60);
 }
 
-// Use only energy counters from the receiving peer. No media elements,
-// recording, raw sample buffers, audio graph or playback destination.
+// Read only decoded audio on the receiving peer. The output is discarded.
 async function measure(s) {
   if (s !== current || s.busy) return;
   s.busy = true;
@@ -295,9 +299,11 @@ async function measure(s) {
     const prior = s.last;
     s.last = inbound;
     if (!prior || inbound.packetsReceived <= prior.packetsReceived) return;
-    const seconds = inbound.totalSamplesDuration - prior.totalSamplesDuration;
-    const energy = inbound.totalAudioEnergy - prior.totalAudioEnergy;
-    if (!(seconds > 0) || !(energy >= 0)) return;
+    if (!s.analyser || s.context.state !== 'running' || s.remote.getAudioTracks()[0].muted) return;
+    s.analyser.getFloatTimeDomainData(s.samples);
+    let energy = 0;
+    for (const sample of s.samples) energy += sample * sample;
+    s.samples.fill(0);
     if (s.deadline) {
       clearTimeout(s.deadline);
       s.deadline = null;
@@ -305,7 +311,7 @@ async function measure(s) {
     }
     s.fresh = now;
     write('receive', '正在接收', 'ok');
-    const db = 10 * Math.log10(energy / seconds);
+    const db = 10 * Math.log10(energy / s.samples.length);
     if (db >= -50) s.sound = now;
     meter(now - s.sound < 500 ? '检测到声音' : '静音或声音很小', db);
   } catch {
@@ -352,6 +358,14 @@ function connect(from, to, s) {
 
 async function beginLoopback(s) {
   try {
+    // Only the browser's silent sink is accepted. Gain stays at zero even
+    // there. A live consumer is needed for Chromium to decode incoming RTP.
+    s.context = new AudioContext({sinkId: {type: 'none'}, sampleRate: 48000});
+    if (s.context.sinkId?.type !== 'none') {
+      throw new CheckError('浏览器不支持无声自检。请使用新版 Edge 或 Chrome。');
+    }
+    await s.context.resume();
+    if (s !== current) return;
     if (!await available(s)) throw new CheckError('设备列表已变化，请重新查找。');
     if (s !== current) return;
     const stream = await media.getUserMedia({
@@ -389,6 +403,17 @@ async function beginLoopback(s) {
       }
       s.remote = new MediaStream([event.track]);
       event.track.onended = () => failed(s);
+      try {
+        s.source = s.context.createMediaStreamSource(s.remote);
+        s.analyser = s.context.createAnalyser();
+        s.analyser.fftSize = 8192;
+        s.samples = new Float32Array(s.analyser.fftSize);
+        s.silence = s.context.createGain();
+        s.silence.gain.value = 0;
+        s.source.connect(s.analyser).connect(s.silence).connect(s.context.destination);
+      } catch {
+        finish(s, '无法测量本机接收端音量，已停止。', 'error');
+      }
     };
     s.tx.addTransceiver(track, {direction: 'sendonly', streams: [stream]});
     s.timer = setInterval(() => measure(s), 200);
@@ -430,7 +455,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) stopW
 if (window.top !== window ||
     !(location.protocol === 'file:' || (location.protocol === 'http:' && location.hostname === '127.0.0.1')) ||
     !window.isSecureContext || !media?.enumerateDevices || !media.getUserMedia ||
-    !window.RTCPeerConnection) {
+    !window.RTCPeerConnection || !window.AudioContext) {
   scan.disabled = true;
   write('message', '请在本机使用新版 Edge 或 Chrome 打开本页。', 'warn');
 } else {
