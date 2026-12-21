@@ -16,8 +16,17 @@ function Report([string]$Text) {
 $release = Get-Content -LiteralPath "$env:RUNNER_TEMP/latest.json" -Raw | ConvertFrom-Json
 $tag = $release.tag_name
 $name = 'EasyLink-Setup-x64.exe'
-if ($release.draft -or $release.prerelease -or $tag -cnotmatch '^build-[0-9]+$') {
-    throw 'Unexpected public release'
+if ($release.draft -or $release.prerelease) { throw 'Unexpected public release' }
+$releaseVersion = ''
+if ($tag -cmatch '^build-([1-9][0-9]*)$') {
+    $build = [int]$Matches[1]
+} elseif ($tag -cmatch '^v([0-9]+\.[0-9]+\.[0-9]+)$') {
+    $releaseVersion = $Matches[1]
+    $title = '^EasyLink ' + [regex]::Escape($tag) + ' 测试版 · build-([1-9][0-9]*)$'
+    if ($release.name -cnotmatch $title) { throw 'Unexpected release title' }
+    $build = [int]$Matches[1]
+} else {
+    throw 'Unexpected release tag'
 }
 $assets = @($release.assets | Where-Object { $_.name -ceq $name -and $_.state -eq 'uploaded' })
 if ($assets.Count -ne 1 -or $assets[0].digest -cnotmatch '^sha256:[a-f0-9]{64}$') {
@@ -36,7 +45,20 @@ $digest = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvar
 if ("sha256:$digest" -cne $assets[0].digest -or (Get-Item -LiteralPath $setup).Length -ne $assets[0].size) {
     throw 'Public installer digest or size mismatch'
 }
-Report "$tag · $name · SHA-256 $digest"
+Report "$tag · build-$build · $name · SHA-256 $digest"
+
+# Freeze the last v0.7 Windows installer by its published SHA-256. Do not
+# follow links in a release body or execute a replaced historical asset.
+$baseline = Join-Path $root 'EasyLink-Setup-build-15.exe'
+if ($build -gt 15) {
+    $baselineUrl = "https://github.com/EasyLinkLabs/EasyLink/releases/download/build-15/$name"
+    Invoke-WebRequest -Uri $baselineUrl -OutFile $baseline -TimeoutSec 120 -MaximumRetryCount 2
+    $baselineHash = (Get-FileHash -LiteralPath $baseline -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($baselineHash -cne '209d07690784f26777ea1a8205df62c8ff00a560c9447498cc7fdb832001fb07') {
+        throw 'Historical build-15 installer digest mismatch'
+    }
+    Report "build-15 · pinned upgrade baseline SHA-256 $baselineHash"
+}
 
 # Refuse any existing per-user installation or matching shortcuts. Inno Setup
 # must never redirect an update to a previously registered directory.
@@ -105,9 +127,9 @@ function Test-ProfileMetadata {
                 $script:initialStamp = $stamp
                 Report 'First launch created a nonempty protected store and display settings'
             } elseif ($stamp -cne $script:initialStamp) {
-                throw 'Settings or the protected store were rewritten on the second launch'
+                throw 'Settings or the protected store were rewritten after installation'
             } else {
-                Report 'Profile file lengths and modification times survived reinstall and relaunch'
+                Report 'Profile file lengths and modification times survived install and relaunch'
             }
             return
         }
@@ -116,7 +138,18 @@ function Test-ProfileMetadata {
     throw 'Expected application settings and protected store were not created'
 }
 
+function Test-NoComponent {
+    foreach ($path in 'HKLM:\SOFTWARE\Classes\CLSID\{EDB2BB1A-6B42-4EAB-9F85-2A89C8B2E38F}',
+                      'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\EasyLinkLabs.EasyLinkCamera_is1',
+                      (Join-Path $env:ProgramFiles 'EasyLink\Camera')) {
+        if (Test-Path -LiteralPath $path) { throw "Unexpected system camera component at $path" }
+    }
+}
+
 function Test-InstalledMedia([string]$Phase) {
+    Test-NoComponent
+    $location = (Get-ItemPropertyValue -LiteralPath $key -Name InstallLocation).TrimEnd('\')
+    if ($location -ne $dir) { throw 'The per-user installation location changed' }
     # Inspect only the files installed in the isolated test directory. Never
     # register the optional component or install any audio endpoints here.
     $unexpected = Get-ChildItem -LiteralPath $dir -Recurse -Force -File | Where-Object {
@@ -141,7 +174,7 @@ function Test-InstalledMedia([string]$Phase) {
     Report "$Phase · verified package contents · camera setup $($component.Length) bytes SHA-256 $cameraHash"
 }
 
-function Test-Launch([string]$Phase) {
+function Test-Launch([string]$Phase, [int]$ExpectedBuild, [string]$ExpectedVersion) {
     foreach ($file in 'easylink.exe','easylink_core.dll','flutter_windows.dll','libwebrtc.dll',
                          'flutter_webrtc_plugin.dll','flutter_secure_storage_windows_plugin.dll','data/app.so','unins000.exe') {
         if (!(Test-Path -LiteralPath (Join-Path $dir $file) -PathType Leaf)) {
@@ -149,12 +182,13 @@ function Test-Launch([string]$Phase) {
         }
     }
     # The fourth Windows FILEVERSION field comes from flutter --build-number.
-    # Ensure the actual installed runner matches the public release on both passes.
     $version = (Get-Item -LiteralPath $exe).VersionInfo
-    if ($version.FilePrivatePart -ne [int]$tag.Substring(6)) {
-        throw "Installed runner build $($version.FilePrivatePart) does not match $tag"
+    $semantic = "$($version.FileMajorPart).$($version.FileMinorPart).$($version.FileBuildPart)"
+    if ($version.FilePrivatePart -ne $ExpectedBuild -or
+        ($ExpectedVersion -and $semantic -cne $ExpectedVersion)) {
+        throw "Installed runner $semantic build-$($version.FilePrivatePart) does not match $ExpectedVersion build-$ExpectedBuild"
     }
-    Report "$Phase · installed runner $($version.FileVersion) matches $tag"
+    Report "$Phase · verified installed runner $semantic build-$ExpectedBuild"
     Test-InstalledMedia $Phase
     $app = Start-Process -FilePath $exe -WorkingDirectory $dir -PassThru
     try {
@@ -191,13 +225,28 @@ function Test-Launch([string]$Phase) {
 }
 
 $flags = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /NORESTARTAPPLICATIONS'
+function Install-Client([string]$Package, [string]$Extra) {
+    $install = Start-Process -FilePath $Package -ArgumentList "$flags /SP- $Extra" -PassThru -Wait
+    if ($install.ExitCode -ne 0) { throw "Setup returned $($install.ExitCode)" }
+}
+
 $script:initialBridgeHash = $null
+Test-NoComponent
 try {
-    foreach ($phase in 'Fresh installation','Same-version in-place reinstall') {
-        $install = Start-Process -FilePath $setup -ArgumentList "$flags /SP- /DIR=`"$dir`"" -PassThru -Wait
-        if ($install.ExitCode -ne 0) { throw "Setup returned $($install.ExitCode)" }
-        Test-Launch $phase
+    # Only the first installation gets /DIR. On update the installer must
+    # recover its previous non-default location, even across languages.
+    if ($build -gt 15) {
+        Install-Client $baseline "/DIR=`"$dir`""
+        Test-Launch 'Fresh installation of build-15' 15 '0.7.0'
+        $script:initialBridgeHash = $null
+        Install-Client $setup '/LANG=zhCN'
+        Test-Launch "In-place upgrade from build-15 to $tag" $build $releaseVersion
+    } else {
+        Install-Client $setup "/DIR=`"$dir`""
+        Test-Launch 'Fresh installation' $build $releaseVersion
     }
+    Install-Client $setup '/LANG=en'
+    Test-Launch 'Same-version in-place reinstall' $build $releaseVersion
 } finally {
     if (Test-Path -LiteralPath $uninstaller -PathType Leaf) {
         $uninstall = Start-Process -FilePath $uninstaller -ArgumentList $flags -PassThru -Wait
@@ -213,4 +262,5 @@ if ((Test-Path -LiteralPath $dir) -and (Get-ChildItem -LiteralPath $dir -Force))
     throw 'Uninstaller left files in the isolated installation directory'
 }
 if (Test-Path -LiteralPath $key) { throw 'Uninstaller left its product registration' }
-Report 'Uninstalled · no files in the isolated installation directory or product registration'
+Test-NoComponent
+Report 'Uninstalled · no files in the isolated installation directory, product registration or system camera component'

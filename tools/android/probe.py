@@ -20,6 +20,7 @@ SENDER = 'EasyLink-CI'
 FILENAME = 'EasyLink-CI.bin'
 RECEIVE_OFF = '开启后，附近设备可以找到你'
 RECEIVE_ON = '已开启，每次收件都需要你同意'
+GUIDE = '新手指南与自检'
 
 
 def check(condition, reason):
@@ -65,6 +66,13 @@ def public_v02():
             'versionName=0.2.0' in shell('dumpsys', 'package', PACKAGE).split())
 
 
+def has_guide():
+    state = shell('dumpsys', 'package', PACKAGE)
+    version = re.search(r'\bversionName=(\d+)\.(\d+)\.(\d+)\b', state)
+    check(version is not None, 'Cannot determine installed app version')
+    return tuple(map(int, version.groups())) >= (0, 8, 0)
+
+
 def nodes():
     # Never log the hierarchy, screenshots, aliases, fingerprints or QR payload.
     path = '/data/local/tmp/easylink-ci.xml'
@@ -83,7 +91,8 @@ def label(node):
 
 
 def screen_state(items):
-    allowed = ['收到文件请求', SENDER, FILENAME, '接收', '拒绝', '显示收件码',
+    allowed = [GUIDE, '文件传输组件已加载', '重新检查网络',
+               '收到文件请求', SENDER, FILENAME, '接收', '拒绝', '显示收件码',
                '允许接收文件', '文件互传', '收件箱', '传输记录', '已接收', '已发送', '部分完成', '未完成', '已取消', '清空记录',
                '已收到 1 个文件', '另存为', '已收文件',
                '秒后过期', '关闭', '已开启', '开启后', '下载', 'Downloads', 'Save', 'SAVE',
@@ -125,6 +134,31 @@ def set_reception(enabled):
     check_permissions()
 
 
+def check_guide_hidden():
+    # Only count a complete file screen. An empty accessibility dump or
+    # another activity in the foreground must not pass the absence check.
+    for _ in range(5):
+        labels = [label(n) for n in nodes() if n.get('package') == PACKAGE]
+        if any(RECEIVE_OFF in text for text in labels):
+            check(not any(GUIDE in text for text in labels), 'First-use hint reappeared')
+            return
+        time.sleep(.35)
+    raise RuntimeError('Could not verify first-use hint on file screen')
+
+
+def first_use():
+    tap(find(GUIDE))
+    find('文件传输组件已加载')
+    # This AVD has a private 10.0.x.x address, also required by receive_code().
+    tap(find('重新检查网络'))
+    find('已找到本机局域网地址')
+    check_permissions()
+    shell('input', 'keyevent', 'KEYCODE_BACK')
+    find(RECEIVE_OFF)
+    check_guide_hidden()
+    passed('Opened first-use guide, rechecked local network and returned without media permissions')
+
+
 def launch(apk):
     check(b'Success' in adb('install', apk, timeout=150), 'Installation failed')
     shell('input', 'keyevent', 'KEYCODE_WAKEUP')
@@ -136,6 +170,8 @@ def launch(apk):
     find(RECEIVE_OFF)
     check_permissions()
     passed('Installed the APK, launched the file screen with receiving off')
+    if has_guide():
+        first_use()
     tap(find('音视频预览', tab=not public_v02()))
     find('将手机连接到电脑')
     find('查找电脑', exact=True)
@@ -294,6 +330,9 @@ def verify_restart(pin):
     shell('am', 'start', '-W', '-n', PACKAGE + '/.MainActivity')
     find(RECEIVE_OFF)
     check(shell('pidof', PACKAGE) != old_pid, 'App process did not restart')
+    if has_guide():
+        check_guide_hidden()
+        passed('First-use hint remained dismissed after restart')
     set_reception(True)
     _, restarted_pin = receive_code()
     set_reception(False)
