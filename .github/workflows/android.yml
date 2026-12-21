@@ -45,7 +45,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: EasyLinkLabs/EasyLink-Core
-          ref: aeaa30842f97706dac5579115399207baf0f0a26
+          ref: 2575f76da82bf7572cf3fd15f20548b7a8177f63
           path: EasyLink-Core
           persist-credentials: false
       - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25

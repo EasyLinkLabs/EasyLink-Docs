@@ -85,9 +85,40 @@ public static class EasyLinkWindow {
 }
 '@
 
+# Check metadata only. Do not read the vault, the profile or any personal files.
+$support = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'EasyLinkLabs\EasyLink'
+$vault = Join-Path $support 'flutter_secure_storage.dat'
+$display = Join-Path $support 'device-display-v1.json'
+if ((Test-Path -LiteralPath $vault) -or (Test-Path -LiteralPath $display)) {
+    throw 'The clean runner already has EasyLink profile data'
+}
+$script:initialStamp = $null
+
+function Test-ProfileMetadata {
+    $timeout = [DateTime]::UtcNow.AddSeconds(35)
+    do {
+        $secure = Get-Item -LiteralPath $vault -ErrorAction SilentlyContinue
+        $settings = Get-Item -LiteralPath $display -ErrorAction SilentlyContinue
+        if ($secure -and $secure.Length -gt 0 -and $settings -and $settings.Length -gt 0) {
+            $stamp = "$($secure.LastWriteTimeUtc.Ticks)/$($secure.Length)/$($settings.LastWriteTimeUtc.Ticks)/$($settings.Length)"
+            if ($null -eq $script:initialStamp) {
+                $script:initialStamp = $stamp
+                Report 'First launch created a nonempty protected store and display settings'
+            } elseif ($stamp -cne $script:initialStamp) {
+                throw 'Settings or the protected store were rewritten on the second launch'
+            } else {
+                Report 'Profile file lengths and modification times survived reinstall and relaunch'
+            }
+            return
+        }
+        Start-Sleep -Milliseconds 250
+    } while ([DateTime]::UtcNow -lt $timeout)
+    throw 'Expected application settings and protected store were not created'
+}
+
 function Test-Launch([string]$Phase) {
     foreach ($file in 'easylink.exe','easylink_core.dll','flutter_windows.dll','libwebrtc.dll',
-                         'flutter_webrtc_plugin.dll','data/app.so','unins000.exe') {
+                         'flutter_webrtc_plugin.dll','flutter_secure_storage_windows_plugin.dll','data/app.so','unins000.exe') {
         if (!(Test-Path -LiteralPath (Join-Path $dir $file) -PathType Leaf)) {
             throw "Missing installed file $file"
         }
@@ -110,6 +141,7 @@ function Test-Launch([string]$Phase) {
                 throw "EasyLink stopped responding on probe $probe"
             }
         }
+        Test-ProfileMetadata
         Report "$Phase · visible EasyLink window and two successful WM_NULL replies"
         if (![EasyLinkWindow]::Close($window, $app.Id) -or !$app.WaitForExit(20000) -or $app.ExitCode -ne 0) {
             throw 'WM_CLOSE did not produce a clean exit'
