@@ -6,6 +6,11 @@ on:
       - '.github/workflows/windows.yml'
       - 'tools/windows/**'
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Windows prerelease tag (leave blank for the public Latest pair)
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -15,6 +20,8 @@ jobs:
     if: github.repository == 'EasyLinkLabs/EasyLink-Docs' && github.ref == 'refs/heads/main'
     runs-on: windows-2022
     timeout-minutes: 12
+    env:
+      PREVIEW_TAG: ${{ inputs.tag }}
     defaults:
       run:
         shell: pwsh
@@ -23,10 +30,18 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: tools/windows
-      - name: Pin latest public release metadata
+      - name: Pin the requested Windows release metadata
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api repos/EasyLinkLabs/EasyLink/releases/latest > "$env:RUNNER_TEMP/latest.json"
+          $endpoint = 'latest'
+          if ($env:PREVIEW_TAG) {
+            if ($env:GITHUB_EVENT_NAME -cne 'workflow_dispatch' -or
+                $env:PREVIEW_TAG -cnotmatch '^windows-v[0-9]+\.[0-9]+\.[0-9]+-preview\.[1-9][0-9]*\z') {
+              throw 'Invalid Windows prerelease tag'
+            }
+            $endpoint = "tags/$env:PREVIEW_TAG"
+          }
+          gh api "repos/EasyLinkLabs/EasyLink/releases/$endpoint" > "$env:RUNNER_TEMP/release.json"
       - name: Verify release, install, launch, reinstall and uninstall
         run: .\tools\windows\lifecycle.ps1

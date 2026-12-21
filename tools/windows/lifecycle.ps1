@@ -13,12 +13,23 @@ function Report([string]$Text) {
     "- PASS $Text" >> $env:GITHUB_STEP_SUMMARY
 }
 
-$release = Get-Content -LiteralPath "$env:RUNNER_TEMP/latest.json" -Raw | ConvertFrom-Json
+$release = Get-Content -LiteralPath "$env:RUNNER_TEMP/release.json" -Raw | ConvertFrom-Json
 $tag = $release.tag_name
 $name = 'EasyLink-Setup-x64.exe'
-if ($release.draft -or $release.prerelease) { throw 'Unexpected public release' }
+if ($release.draft -or $release.prerelease -ne [bool]$env:PREVIEW_TAG) { throw 'Unexpected release channel' }
 $releaseVersion = ''
-if ($tag -cmatch '^build-([1-9][0-9]*)$') {
+if ($env:PREVIEW_TAG) {
+    if ($tag -cne $env:PREVIEW_TAG -or
+        $tag -cnotmatch '^windows-v([0-9]+\.[0-9]+\.[0-9]+)-preview\.([1-9][0-9]*)\z') {
+        throw 'Unexpected Windows prerelease'
+    }
+    $releaseVersion = $Matches[1]
+    $label = "EasyLink Windows v$releaseVersion 测试版 $($Matches[2]) · build-"
+    if ($release.name -cnotmatch ('^' + [regex]::Escape($label) + '([1-9][0-9]*)\z')) {
+        throw 'Unexpected prerelease title'
+    }
+    $build = [int]$Matches[1]
+} elseif ($tag -cmatch '^build-([1-9][0-9]*)$') {
     $build = [int]$Matches[1]
 } elseif ($tag -cmatch '^v([0-9]+\.[0-9]+\.[0-9]+)$') {
     $releaseVersion = $Matches[1]
@@ -64,6 +75,8 @@ if ($build -gt 15) {
 # must never redirect an update to a previously registered directory.
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\EasyLinkLabs.EasyLink_is1'
 if (Test-Path -LiteralPath $key) { throw 'Found an existing installation' }
+$meetingLink = Join-Path ([Environment]::GetFolderPath('Programs')) 'EasyLink Meeting Setup.lnk'
+if (Test-Path -LiteralPath $meetingLink) { throw 'Found an existing meeting shortcut' }
 foreach ($folder in 'Programs','DesktopDirectory') {
     $link = Join-Path ([Environment]::GetFolderPath($folder)) 'EasyLink.lnk'
     if (Test-Path -LiteralPath $link) { throw 'Found an existing shortcut' }
@@ -190,7 +203,17 @@ function Test-Launch([string]$Phase, [int]$ExpectedBuild, [string]$ExpectedVersi
     }
     Report "$Phase · verified installed runner $semantic build-$ExpectedBuild"
     Test-InstalledMedia $Phase
-    $app = Start-Process -FilePath $exe -WorkingDirectory $dir -PassThru
+    $arguments = @{}
+    if ([version]$semantic -ge [version]'0.8.1') {
+        if (!(Test-Path -LiteralPath $meetingLink -PathType Leaf)) { throw 'Missing meeting shortcut' }
+        $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($meetingLink)
+        if ($shortcut.TargetPath -ne $exe -or $shortcut.Arguments -cne '--meeting-setup') {
+            throw 'Unexpected meeting shortcut target'
+        }
+        $arguments.ArgumentList = '--meeting-setup'
+        Report "$Phase · verified meeting setup shortcut target and arguments"
+    }
+    $app = Start-Process -FilePath $exe -WorkingDirectory $dir -PassThru @arguments
     try {
         $deadline = [DateTime]::UtcNow.AddSeconds(60)
         do {
@@ -262,5 +285,6 @@ if ((Test-Path -LiteralPath $dir) -and (Get-ChildItem -LiteralPath $dir -Force))
     throw 'Uninstaller left files in the isolated installation directory'
 }
 if (Test-Path -LiteralPath $key) { throw 'Uninstaller left its product registration' }
+if (Test-Path -LiteralPath $meetingLink) { throw 'Uninstaller left meeting shortcut' }
 Test-NoComponent
 Report 'Uninstalled · no files in the isolated installation directory, product registration or system camera component'
