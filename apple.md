@@ -1,8 +1,8 @@
 # iPhone 和 Mac 使用指南
 
-[官网下载 Mac ZIP 和 iOS IPA](https://easylinklabs.github.io/EasyLink-Web/#apple) · [开发者构建与签名说明](https://github.com/EasyLinkLabs/EasyLink/blob/main/NATIVE.md)
+[官网下载 Mac DMG、ZIP 和 iOS IPA](https://easylinklabs.github.io/EasyLink-Web/#apple) · [开发者构建与签名说明](https://github.com/EasyLinkLabs/EasyLink/blob/main/NATIVE.md)
 
-**两个包均为 v0.7.0 开发版。** Mac 解压后可找到应用，仅有临时签名，未经公证，系统可能阻止打开。请保留安全设置。iPhone 真机 IPA 未签名，不能直接安装。开发者需为主应用和分享扩展分别配置描述文件，使用同一团队和 App Group 签名。仅需把 iPhone 用作 Mac 摄像头或麦克风时，无需下载。
+**当前提供 v0.8.0 开发版。** Mac 打开 DMG 后把 EasyLink 拖到「应用程序」，再推出磁盘映像。也可以下载备用 ZIP 解压。两份 Mac 包均为临时签名，未经公证，系统可能阻止打开。请保留安全设置。iPhone 真机 IPA 未签名，不能直接安装。开发者需为主应用和分享扩展分别配置描述文件，使用同一团队和 App Group 签名。仅需把 iPhone 用作 Mac 摄像头或麦克风时，无需下载。
 
 | 你想做什么 | 从哪里开始 |
 | --- | --- |
