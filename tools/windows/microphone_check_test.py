@@ -2,6 +2,7 @@
 import argparse
 from http.client import HTTPConnection
 import os
+from pathlib import Path
 from threading import Thread
 
 from playwright.sync_api import expect, sync_playwright
@@ -184,6 +185,26 @@ def check_disconnect(page):
     print("PASS: disconnect and page hide release both peers")
 
 
+def check_download(context):
+    # The normal user opens the downloaded HTML directly, without Python.
+    # Load a fresh document with no HTTP access, even to the test server.
+    url = Path(__file__).resolve().with_name("microphone-check.html").as_uri()
+    page = context.new_page()
+    errors, external = [], []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("request", lambda request: external.append(request.url) if request.url != url else None)
+    page.route("**/*", lambda r: r.continue_() if r.request.url == url else r.abort())
+    page.goto(url)
+    assert page.evaluate("isSecureContext && !audit.scans && !audit.calls.length")
+    page.evaluate("audit.choices = audit.devices")
+    controls(page)
+    check_audio(page)
+    assert not external, external
+    assert not errors, errors
+    page.close()
+    print("PASS: standalone file URL with synthetic microphone and no local server requests")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--expect-no-ice", action="store_true",
@@ -220,6 +241,8 @@ def main():
                 assert requests == [url], requests
                 assert not errors, errors
                 print("PASS: loopback-only server, no other requests, responsive at 320 to 1280 px")
+                if not args.expect_no_ice:
+                    check_download(context)
                 browser.close()
         finally:
             server.shutdown()
