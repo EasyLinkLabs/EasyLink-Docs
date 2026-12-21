@@ -159,7 +159,11 @@ def first_use():
     tap(find('重新检查网络'))
     find('已找到本机局域网地址')
     check_permissions()
+    passed('Guide showed loaded transfer component and Android LAN with no media permissions')
     shell('input', 'keyevent', 'KEYCODE_BACK')
+    # Wait for the reverse route animation to settle as on guide entry.
+    time.sleep(3)
+    check(shell('pidof', PACKAGE), 'App exited while returning from guide')
     find(RECEIVE_OFF)
     check_guide_hidden()
     passed('Opened first-use guide, rechecked local network and returned without media permissions')
