@@ -1,12 +1,12 @@
 # 技术决策 001 · 独立交付文件、预览和系统设备
 
-文件传输单独工作。安卓用户可以在需要时预览摄像头或麦克风。向会议应用输出则需要另外安装经签名的原生组件，并取得单独授权。
+文件传输单独工作。安卓用户可以在需要时预览摄像头或麦克风。向会议应用输出需要单独安装系统组件并取得授权。v0.4 可选的 Windows 摄像头组件尚未签名，稳定发布前须完成签名和真机验收。
 
 | 仓库 | 职责 | 交付约束 |
 | --- | --- | --- |
 | [EasyLink](https://github.com/EasyLinkLabs/EasyLink) | Flutter 客户端、文件选择与分享、确认、预览、权限和安装包 | 公开版不依赖虚拟设备 |
 | [EasyLink-Core](https://github.com/EasyLinkLabs/EasyLink-Core) | 复用 LocalSend v2 发现和 HTTPS，提供 C ABI、文件身份与临时音视频身份 | 只向客户端传递元数据与事件，文件内容在 Rust 分块处理 |
-| [EasyLink-Drivers](https://github.com/EasyLinkLabs/EasyLink-Drivers) | 实验版远端轨道、Windows 和 Mac 原生设备、安装及检测工具 | 不随公开预览安装，签名和系统验收单独进行 |
+| [EasyLink-Drivers](https://github.com/EasyLinkLabs/EasyLink-Drivers) | 实验版远端轨道、Windows 和 Mac 原生设备、安装及检测工具 | Windows 摄像头随主安装包提供，安装和启用均需另行确认 |
 | [EasyLink-Web](https://github.com/EasyLinkLabs/EasyLink-Web) | GitHub Pages 官网 | 固定下载按钮指向同一 GitHub Release 的两个附件 |
 | [EasyLink-Docs](https://github.com/EasyLinkLabs/EasyLink-Docs) | 计划、技术决策和跨仓库验收 | 保留每次验证的环境、版本和结论边界 |
 
@@ -31,8 +31,11 @@
 - 文件批准与音视频配对相互独立。电脑临时邀请，安卓通过局域网查找或扫码，核对双方配对码。手机先选择来源，电脑同意后，仍由手机在前台点开始才请求系统采集权限。
 - WebRTC 只交换邀请时约定的媒体方向和轨道。只保留私网 IPv4 UDP 主机候选，不使用公网 STUN/TURN。电脑默认关闭试听。手机退到后台、用户退出预览或会话失效后停止共享，不自动恢复。
 - 预览中可切到同一页的文件操作，持续显示对端和停止控件。安卓系统选择器可能让应用进入后台并停止采集。需要并发传输时可事先选择文件。扫码与音视频采集不争用同一相机。
-- 独立实验客户端在安卓端按来源取得额外授权，电脑端手动打开对应输出。Windows 视频送到 Media Foundation 管道，音频送到专用 WASAPI 端点。Mac 视频送到 CMIO 扩展，音频送到 HAL 插件。任何一项实验编译或回调测试通过，都不能替代会议另一端的真实观察。
+- v0.4 手机端单独勾选摄像头输出，撤销后不能在本次连接重新授权。电脑端同意预览后还需收到第一帧，手动点「开启虚拟摄像头」。授权绑定收到的远端视频轨道，音轨不参加输出。旧版未给出独立授权时只能预览。
+- WebRTC 在发送端处理视频方向。镜像状态同步到 Windows 预览和输出，竖屏等比缩放留黑边。优先请求 720p30，带宽不足时由 WebRTC 自适应，1080p 是预览选项。
+- 桌面主程序通过普通用户进程启动 Media Foundation 当前用户会话设备，接收解码帧并向命名管道写入 1280 × 720 NV12。发送端检查 Windows Frame Server 服务进程，接收端检查写入进程与所有者。最后一帧超时变黑，停止后释放设备，重新连接需再次确认。具有相机权限的多个应用可能同时读取。多账户隔离仍须在实机验证。
+- 实验代码另有 Windows 专用 WASAPI 音频端点、Mac CMIO 视频扩展与 HAL 音频插件。v0.4 的 Windows 构建不包含这些实验设备。
 
 ## 版本与分发
 
-客户端工作流锁定核心提交，Rust 核心锁定 LocalSend 提交。独立实验客户端另有基准版本。升级前需检查接口变动并运行跨语言与双端测试。Android 和 Windows 构建成功后统一校验并发布，官网使用稳定的附件名。Apple 验证和实验组件独立构建。详见[v0.3 验证记录](preview-03.md)和[正式分发要求](https://github.com/EasyLinkLabs/EasyLink-Drivers/blob/main/docs/distribution.md)。
+客户端工作流锁定核心和 Windows 摄像头源码提交，Rust 核心锁定 LocalSend 提交。独立实验客户端另有基准版本。升级前需检查接口变动并运行跨语言与双端测试。Android 和 Windows 构建成功后统一校验并发布，官网使用稳定的附件名。Apple 验证和实验组件独立构建。详见[v0.4 验证记录](preview-04.md)和[正式分发要求](https://github.com/EasyLinkLabs/EasyLink-Drivers/blob/main/docs/distribution.md)。
