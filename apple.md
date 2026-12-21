@@ -1,6 +1,8 @@
 # iPhone 和 Mac 使用指南
 
-**易连 v0.6 的 iPhone 和 Mac 版只有内测用的开发构建，尚未公开发布。** [官网](https://easylinklabs.github.io/EasyLink-Web/)目前只提供 Android 和 Windows 安装包。没有参加内测也能用 iPhone 当 Mac 的摄像头或麦克风。
+[官网下载 Mac ZIP 和 iOS IPA](https://easylinklabs.github.io/EasyLink-Web/#apple) · [开发者构建与签名说明](https://github.com/EasyLinkLabs/EasyLink/blob/main/NATIVE.md)
+
+**两个包均为 v0.6.0 开发版。** Mac 解压后可找到应用，仅有临时签名，未经公证，系统可能阻止打开。请保留安全设置。iPhone 真机 IPA 未签名，不能直接安装。开发者需为主应用和分享扩展分别配置描述文件，使用同一团队和 App Group 签名。仅需把 iPhone 用作 Mac 摄像头或麦克风时，无需下载。
 
 | 你想做什么 | 从哪里开始 |
 | --- | --- |

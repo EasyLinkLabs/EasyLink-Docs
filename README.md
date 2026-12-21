@@ -4,7 +4,7 @@ EasyLink 面向第一次使用跨设备传输工具的人。目标是让安卓�
 
 **[下载测试版](https://easylinklabs.github.io/EasyLink-Web/)** · [实际使用步骤](https://github.com/EasyLinkLabs/EasyLink#第一次传文件) · [安装与升级](https://github.com/EasyLinkLabs/EasyLink/blob/main/BUILDS.md)
 
-公开下载提供 Android、Windows 两个安装包。v0.6 的 Mac 与 iPhone 仍是开发构建，详见[苹果设备指南](apple.md)。Windows 11 x64 可测试手机麦克风，会议输出需要另装第三方非开源的标准版 VB-CABLE。传文件、易连内试听和摄像头均可独立使用。
+官网提供 Android、Windows 安装包和 Mac、iPhone 开发包。iOS IPA 需开发者签名，详见[苹果设备指南](apple.md)。Windows 11 x64 可测试手机麦克风，会议输出需要另装第三方非开源的标准版 VB-CABLE。传文件、易连内试听和摄像头均可独立使用。
 
 | 内容 | 入口 |
 | --- | --- |
