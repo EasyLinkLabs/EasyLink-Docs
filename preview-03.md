@@ -2,7 +2,7 @@
 
 本次只更新文件传输和安装包发布流程。摄像头和麦克风仍在易连内预览。系统虚拟设备按[开发路线图](roadmap.md)另行交付。
 
-[官网下载](https://easylinklabs.github.io/EasyLink-Web/) · [收发指引](https://github.com/EasyLinkLabs/EasyLink#第一次传文件) · [升级说明](https://github.com/EasyLinkLabs/EasyLink/blob/main/BUILDS.md) · [真机验收](acceptance.md)
+[官网下载](https://easylinklabs.github.io/EasyLink-Web/) · [收发指引](https://github.com/EasyLinkLabs/EasyLink/blob/main/README.zh-CN.md#第一次传文件) · [升级说明](https://github.com/EasyLinkLabs/EasyLink/blob/main/BUILDS.md) · [真机验收](acceptance.md)
 
 ## 用户可以做什么
 
