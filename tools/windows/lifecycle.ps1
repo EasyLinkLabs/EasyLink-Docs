@@ -116,6 +116,31 @@ function Test-ProfileMetadata {
     throw 'Expected application settings and protected store were not created'
 }
 
+function Test-InstalledMedia([string]$Phase) {
+    # Inspect only the files installed in the isolated test directory. Never
+    # register the optional component or install any audio endpoints here.
+    $unexpected = Get-ChildItem -LiteralPath $dir -Recurse -Force -File | Where-Object {
+        $_.Extension -in '.sys','.inf','.cat','.cab','.msi','.zip' -or
+        $_.Name -match 'VB-?CABLE' -or
+        ($_.Extension -eq '.exe' -and $_.Name -notin 'easylink.exe','EasyLinkCameraSetup.exe','unins000.exe')
+    }
+    if ($unexpected) { throw 'Unexpected driver, archive or installer in release' }
+    # Log a digest for comparison with the installed DLL exercised in CI,
+    # then check that the same bytes survive a reinstall.
+    $bridge = Join-Path $dir 'flutter_webrtc_plugin.dll'
+    $bridgeHash = (Get-FileHash -LiteralPath $bridge -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($script:initialBridgeHash -and $script:initialBridgeHash -cne $bridgeHash) {
+        throw 'The WebRTC plugin changed on a same-version reinstall'
+    }
+    $script:initialBridgeHash = $bridgeHash
+    $component = Get-Item -LiteralPath (Join-Path $dir 'EasyLinkCameraSetup.exe')
+    $cameraHash = (Get-FileHash -LiteralPath $component.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    $runner = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe))
+    if (!$runner.Contains($cameraHash)) { throw 'Embedded camera installer digest mismatch' }
+    Report "$Phase · installed WebRTC plugin SHA-256 $bridgeHash"
+    Report "$Phase · verified package contents · camera setup $($component.Length) bytes SHA-256 $cameraHash"
+}
+
 function Test-Launch([string]$Phase) {
     foreach ($file in 'easylink.exe','easylink_core.dll','flutter_windows.dll','libwebrtc.dll',
                          'flutter_webrtc_plugin.dll','flutter_secure_storage_windows_plugin.dll','data/app.so','unins000.exe') {
@@ -123,6 +148,7 @@ function Test-Launch([string]$Phase) {
             throw "Missing installed file $file"
         }
     }
+    Test-InstalledMedia $Phase
     $app = Start-Process -FilePath $exe -WorkingDirectory $dir -PassThru
     try {
         $deadline = [DateTime]::UtcNow.AddSeconds(60)
@@ -158,6 +184,7 @@ function Test-Launch([string]$Phase) {
 }
 
 $flags = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /NORESTARTAPPLICATIONS'
+$script:initialBridgeHash = $null
 try {
     foreach ($phase in 'Fresh installation','Same-version in-place reinstall') {
         $install = Start-Process -FilePath $setup -ArgumentList "$flags /SP- /DIR=`"$dir`"" -PassThru -Wait
