@@ -84,7 +84,7 @@ def label(node):
 
 def screen_state(items):
     allowed = ['收到文件请求', SENDER, FILENAME, '接收', '拒绝', '显示收件码',
-               '允许接收文件', '文件互传', '收件箱', '传输记录', '已接收', '清空记录',
+               '允许接收文件', '文件互传', '收件箱', '传输记录', '已接收', '已发送', '部分完成', '未完成', '已取消', '清空记录',
                '已收到 1 个文件', '另存为', '已收文件',
                '秒后过期', '关闭', '已开启', '开启后', '下载', 'Downloads', 'Save', 'SAVE',
                '暂时无法另存', '文件已另存', '正在处理', '没有可打开此文件的应用']
@@ -258,6 +258,27 @@ def export(payload, legacy):
     raise RuntimeError('Exported file not found or content mismatch')
 
 
+def verify_received_entry():
+    # Require the result on the same entry as the test sender. A selectable
+    # filename owns its own accessibility node. Never dump the UI tree.
+    find('清空记录')
+    find(FILENAME)
+    for _ in range(12):
+        items = nodes()
+        for node in items:
+            if node.get('package') != PACKAGE:
+                continue
+            result = node.get('resource-id', '').split('/')[-1]
+            value = label(node)
+            # Some OEM accessibility bridges omit resource-id. Require the
+            # explicit status and direction in the spoken label in either case.
+            if (result in ('', 'transfer-incoming-completed') and
+                    '已接收' in value and f'来自 {SENDER}' in value):
+                return
+        time.sleep(.4)
+    raise RuntimeError(f'No completed incoming history row for the test sender: {screen_state(items)}')
+
+
 def verify_restart(pin):
     tap(find('文件互传', tab=True))
     find(RECEIVE_OFF)
@@ -266,17 +287,14 @@ def verify_restart(pin):
     shell('am', 'start', '-W', '-n', PACKAGE + '/.MainActivity')
     find(RECEIVE_OFF)
     check(shell('pidof', PACKAGE) != old_pid, 'App process did not restart')
-    tap(find('传输记录', tab=True))
-    find('清空记录')
-    find(FILENAME)
-    find('已接收')
-    passed('Verified received file name and status in local history after force-stop and restart')
-    tap(find('文件互传', tab=True))
     set_reception(True)
     _, restarted_pin = receive_code()
     set_reception(False)
     check(restarted_pin == pin, 'Receiver fingerprint changed after restart')
     passed('Decoded a new receive code and confirmed the receiver identity survived restart')
+    tap(find('传输记录', tab=True))
+    verify_received_entry()
+    passed('Verified received file name, sender and status after force-stop and restart')
 
 
 def transfer(library):
