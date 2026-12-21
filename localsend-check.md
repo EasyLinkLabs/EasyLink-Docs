@@ -1,5 +1,7 @@
 # 与官方 LocalSend CLI 的双向文件互传
 
+[v0.3.0 复测记录](preview-03.md#验证范围)新增相同设备身份跨收发场景的验证。按下文原命令可复测临时身份。使用[核心 2575f76](https://github.com/EasyLinkLabs/EasyLink-Core/tree/2575f76da82bf7572cf3fd15f20548b7a8177f63)并在启动命令末尾加上 `--stable` 可验证同一个测试进程复用文件身份。该身份只在内存中使用。
+
 2026-12-20 在 Linux x86_64 同机验证了 EasyLink-Core 和官方 LocalSend CLI 1.19.1。**单文件、三文件批量共四组 HTTPS 传输均通过**。完整脚本连续运行两次，生成的结果一致。
 
 | 发送端 → 接收端 | 单文件 | 三文件批量 | 接收端如何确认 |

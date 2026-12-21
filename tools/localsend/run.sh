@@ -2,8 +2,8 @@
 # Reproduce with unmodified official CLI and a fresh network namespace per case.
 set -eu
 umask 077
-if [ "$#" -ne 2 ]; then
-    echo "Usage: $0 libeasylink_core.so LocalSend-CLI-1.19.1-linux-x86-64.tar.gz" >&2
+if [ "$#" -ne 2 ] && { [ "$#" -ne 3 ] || [ "$3" != --stable ]; }; then
+    echo "Usage: $0 libeasylink_core.so LocalSend-CLI-1.19.1-linux-x86-64.tar.gz [--stable]" >&2
     exit 2
 fi
 lib=$(realpath "$1")
@@ -37,6 +37,6 @@ for mode in single batch; do
             ip link set lab1 up
             ip route add 224.0.0.0/4 dev lab0 src 10.67.1.1
             ../localsend-cli --version
-            exec python3 -IB "$1" "$2" "$3"
-        ' sh "$script" "$lib" "$mode"
+            exec python3 -IB "$1" "$2" "$3" "$4"
+        ' sh "$script" "$lib" "$mode" "${3:-}"
 done

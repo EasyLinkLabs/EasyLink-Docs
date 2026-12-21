@@ -87,7 +87,7 @@ def check_saved(files, directory):
         print(path.name, path.stat().st_size, digest, flush=True)
 
 
-def to_official(lib, files):
+def to_official(lib, files, options):
     with interactive() as terminal, ExitStack() as stack:
         scan = Job(stack, lib, action='scan')
         log = bytearray()
@@ -120,7 +120,7 @@ def to_official(lib, files):
                 print('Discovered CLI and verified its certificate over HTTPS', flush=True)
                 break
         tx = Job(stack, lib, action='send', alias=EASY, endpoint=endpoint,
-                 fingerprint=pin, files=[str(f) for f in files])
+                 fingerprint=pin, files=[str(f) for f in files], **options)
         accepted = False
         sent = []
         progress = {}
@@ -148,13 +148,15 @@ def to_official(lib, files):
         print('PASS EasyLink -> official CLI', flush=True)
 
 
-def from_official(lib, files):
+def from_official(lib, files, options):
     with ExitStack() as stack:
-        rx = Job(stack, lib, action='listen', alias=EASY)
+        rx = Job(stack, lib, action='listen', alias=EASY, **options)
         for _ in poll():
             ready = rx.event()
             if ready:
                 assert ready['type'] == 'listening'
+                if options:
+                    assert ready['fingerprint'] == options['identity']['fingerprint']
                 break
         args = [CLI, '--alias', OFFICIAL, 'send', '--to', EASY, *map(str, files)]
         with subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -198,6 +200,19 @@ def main():
     if not __debug__ or {name for _, name in socket.if_nameindex()} != {'lo', 'lab0', 'lab1'}:
         raise SystemExit('Run with run.sh inside a private network namespace.')
     lib = load(sys.argv[1])
+    options = {}
+    if sys.argv[3:] == ['--stable']:
+        with ExitStack() as stack:
+            issuer = Job(stack, lib, action='fileIdentity')
+            for _ in poll():
+                identity = issuer.event()
+                if identity:
+                    assert identity['type'] == 'fileIdentity'
+                    # Only the in-memory test child handles this credential.
+                    options = dict(identity=identity, icon='laptop')
+                    break
+        print('Using one local file identity for both directions', flush=True)
+
     for direction, transfer in [('out', to_official), ('in', from_official)]:
         test = Path(f'{direction}-合成📷.bin').resolve()
         test.write_bytes(hashlib.shake_256(direction.encode()).digest(1024 * 1024))
@@ -208,7 +223,7 @@ def main():
             empty = Path(f'{direction}-empty.dat').resolve()
             empty.touch()
             files.extend([edge, empty])
-        transfer(lib, files)
+        transfer(lib, files, options)
 
 
 if __name__ == '__main__':
