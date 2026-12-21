@@ -221,6 +221,9 @@ def first_use():
 
 
 def start_activity():
+    # The accessibility assertions below use Chinese labels on the API 35 AVD.
+    if int(shell("getprop", "ro.build.version.sdk").strip()) >= 33:
+        shell("cmd", "locale", "set-app-locales", PACKAGE, "--user", "0", "--locales", "zh-CN")
     # Use a CPU surface for route transitions in this headless AVD only.
     # Both launches must exercise the same installed APK and renderer.
     shell('am', 'start', '-W', '-n', PACKAGE + '/.MainActivity',
