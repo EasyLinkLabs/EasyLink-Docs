@@ -47,7 +47,9 @@
 | Windows 组件安装包，已内含 | 2,284,361 | `61ebb6af99b1ad6ee262bfba53bee96e1a34651cf6b27bcdd1184646ec3ec1e4` |
 
 - [Windows 主程序安装](https://github.com/EasyLinkLabs/EasyLink/actions/runs/50738398590/job/156567748307)核对客户端内嵌的组件摘要、组件安装包及默认未注册状态。[组件测试](https://github.com/EasyLinkLabs/EasyLink/actions/runs/50738398590/job/156571737223)在一次性 Server 2025 环境静默验证固定安装路径、注册、覆盖更新、拒绝冲突及独立卸载。真实 Windows 11 的用户交互确认还需验收。
+- [发布后复测](https://github.com/EasyLinkLabs/EasyLink-Docs/actions/runs/50740287574)下载公开 EXE，核对摘要后完成全新安装、首次启动、窗口响应、正常退出、同版本覆盖、设置保留和卸载清理。
 - [Android 15 模拟器](https://github.com/EasyLinkLabs/EasyLink/actions/runs/50738398590/job/156571738104)用同一份 APK 接收并导出 1 MiB 文件，重新计算 SHA-256 一致，强制停止并重启后设备身份和收件记录均保留。此项未使用手机相机。
 - [Apple 构建检查](https://github.com/EasyLinkLabs/EasyLink/actions/runs/50738398623)通过 Mac、iOS 设备及模拟器开发构建。本次没有发布 Mac 或 iPhone 安装包。
+- [官网部署](https://github.com/EasyLinkLabs/EasyLink-Web/actions/runs/50740282219)后，从两个下载按钮实际获取 APK 和 EXE，文件长度、GitHub 附件摘要及发布校验表全部相符。下载的离线自检页与通过 Chromium 测试的版本逐字节一致。
 
 安卓为临时签名，可能无法覆盖已有安装。Windows 主程序与摄像头组件未做发布者签名。请从官方入口下载，安装前核对来源和校验值，遇到系统拦截时请保留防护设置。
