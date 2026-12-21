@@ -1,0 +1,35 @@
+name: Microphone self-check · synthetic WebRTC
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/windows/microphone-check.html'
+      - 'tools/windows/microphone_check*.py'
+      - '.github/workflows/microphone-check.yml'
+  pull_request:
+    paths:
+      - 'tools/windows/microphone-check.html'
+      - 'tools/windows/microphone_check*.py'
+      - '.github/workflows/microphone-check.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  loopback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
+      - name: Install pinned browser test tools
+        run: |
+          python -m pip install playwright==1.62.0
+          python -m playwright install --with-deps --only-shell chromium
+      - name: Send synthetic audio through two real browser peers
+        run: python -B tools/windows/microphone_check_test.py
