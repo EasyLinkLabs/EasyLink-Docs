@@ -169,13 +169,22 @@ def first_use():
     passed('Opened first-use guide, rechecked local network and returned without media permissions')
 
 
+def start_activity():
+    # Use a CPU surface for route transitions in this headless AVD only.
+    # Both launches must exercise the same installed APK and renderer.
+    shell('am', 'start', '-W', '-n', PACKAGE + '/.MainActivity',
+          '--ez', 'enable-impeller', 'false', '--ez', 'enable-software-rendering', 'true')
+
+
 def launch(apk):
     check(b'Success' in adb('install', apk, timeout=150), 'Installation failed')
     shell('input', 'keyevent', 'KEYCODE_WAKEUP')
     shell('wm', 'dismiss-keyguard')
-    shell('wm', 'density', '360')
+    # Keep the same logical Pixel 6 layout with fewer software-rendered pixels.
+    shell('wm', 'size', '720x1600')
+    shell('wm', 'density', '240')
     time.sleep(1)
-    shell('am', 'start', '-W', '-n', PACKAGE + '/.MainActivity')
+    start_activity()
     find('选择文件')
     find(RECEIVE_OFF)
     check_permissions()
@@ -337,7 +346,7 @@ def verify_restart(pin):
     find(RECEIVE_OFF)
     old_pid = shell('pidof', PACKAGE)
     shell('am', 'force-stop', PACKAGE)
-    shell('am', 'start', '-W', '-n', PACKAGE + '/.MainActivity')
+    start_activity()
     find(RECEIVE_OFF)
     check(shell('pidof', PACKAGE) != old_pid, 'App process did not restart')
     if has_guide():
