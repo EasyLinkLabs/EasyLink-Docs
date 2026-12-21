@@ -4,6 +4,14 @@ set -euo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
 serial=emulator-5568
 export PATH="$ANDROID_HOME/platform-tools:$PATH"
+# Supplying an older signed APK turns this run into an in-place upgrade
+# check. The caller validates provenance/digests before staging both APKs.
+if [[ -v EASYLINK_BASELINE_APK ]]; then
+  [[ "$EASYLINK_BASELINE_APK" == /* && -f "$EASYLINK_BASELINE_APK" ]]
+  tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+  [[ -x "$tools/apksigner" && -x "$tools/aapt" ]]
+  export PATH="$tools:$PATH"
+fi
 adb start-server
 if adb devices | grep -q '^emulator-5568[[:space:]]'; then exit 1; fi
 # Use Android's GLES path for a headless software GPU. This leaves the

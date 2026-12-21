@@ -10,6 +10,7 @@ import time
 import xml.etree.ElementTree as ET
 from contextlib import ExitStack
 from pathlib import Path
+from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from duplex import Job
@@ -50,6 +51,56 @@ def check_emulator():
     check(shell('getprop', 'ro.boot.qemu') == '1', 'Emulator required')
     check(shell('getprop', 'ro.build.version.sdk') == '35', 'API 35 required')
     check(shell('getprop', 'ro.product.cpu.abi') == 'x86_64', 'x86_64 required')
+
+
+class Apk(NamedTuple):
+    path: Path
+    code: int
+    version: str
+    signer: str
+
+
+def inspect_apk(path):
+    check(path.is_absolute() and path.is_file() and not path.is_symlink(),
+          'Expected an absolute path to a regular APK')
+    badging = subprocess.run(['aapt', 'dump', 'badging', path], capture_output=True,
+                             check=True, timeout=30).stdout.decode(errors='replace')
+    package = re.findall(r"^package: name='([^']+)' versionCode='([1-9]\d*)' "
+                         r"versionName='(\d+\.\d+\.\d+)'", badging, re.M)
+    check(len(package) == 1 and package[0][0] == PACKAGE, 'Unexpected APK identity')
+    _, code, version = package[0]
+    report = subprocess.run(['apksigner', 'verify', '--print-certs', path],
+                            capture_output=True, check=True, timeout=60).stdout.decode(errors='replace')
+    # Android SDKs may repeat the same signer across signature schemes.
+    certs = re.findall(r'^(Signer #\d+|V[1-4](?:\.\d+)? Signer(?: #\d+)?:) '
+                       r'certificate SHA-256 digest: ([0-9a-fA-F]{64})$', report, re.M)
+    digests = {value.lower() for _, value in certs}
+    check(len(digests) == 1 and all('#' not in name or name.rstrip(':').endswith('#1')
+                                    for name, _ in certs), 'Expected one APK signing certificate')
+    return Apk(path, int(code), version, digests.pop())
+
+
+def upgrade_pair():
+    if 'EASYLINK_BASELINE_APK' not in os.environ:
+        return None
+    previous = inspect_apk(Path(os.environ['EASYLINK_BASELINE_APK']))
+    current = inspect_apk(Path(os.environ['RUNNER_TEMP']) / 'EasyLink-Android.apk')
+    check(previous.signer == current.signer, 'APK signer changed')
+    check(previous.code < current.code, 'APK versionCode must increase')
+    check((0, 8, 0) <= tuple(map(int, previous.version.split('.')))
+          <= tuple(map(int, current.version.split('.'))),
+          'Expected v0.8 or newer without a versionName downgrade')
+    return previous, current
+
+
+def installed_uid(apk):
+    state = shell('dumpsys', 'package', PACKAGE).split()
+    check(f'versionCode={apk.code}' in state and f'versionName={apk.version}' in state,
+          'Installed APK version mismatch')
+    listing = shell('pm', 'list', 'packages', '-U', '--user', '0', PACKAGE)
+    uid = re.findall(rf'^package:{re.escape(PACKAGE)} uid:(\d+)\s*$', listing, re.M)
+    check(len(uid) == 1, 'Expected exactly one installed package UID')
+    return uid[0]
 
 
 def check_permissions():
@@ -177,7 +228,14 @@ def start_activity():
 
 
 def launch(apk):
+    pair = upgrade_pair()
+    if pair:
+        check(PACKAGE not in shell('pm', 'list', 'packages', PACKAGE), 'Expected a clean emulator')
+        apk = pair[0].path
+        passed('Verified APK signatures, matching signer, package, and increasing versionCode')
     check(b'Success' in adb('install', apk, timeout=150), 'Installation failed')
+    if pair:
+        installed_uid(pair[0])
     shell('input', 'keyevent', 'KEYCODE_WAKEUP')
     shell('wm', 'dismiss-keyguard')
     # Keep the same logical Pixel 6 layout with fewer software-rendered pixels.
@@ -366,6 +424,42 @@ def verify_restart(pin):
     check(same_identity, 'Receiver fingerprint changed after restart')
 
 
+def display_alias():
+    # The app generates a random display name on fresh install. Compare only
+    # in memory, and never include the name in a failure or job summary.
+    for _ in range(5):
+        names = {name for node in nodes() if node.get('package') == PACKAGE
+                 for name in re.findall(r'易连 \d{4}(?!\d)', label(node))}
+        if len(names) == 1:
+            return names.pop()
+        time.sleep(.5)
+    raise RuntimeError('Could not read the display name on the file screen')
+
+
+def upgrade(pair, pin):
+    previous, current = pair
+    uid = installed_uid(previous)
+    alias = display_alias()
+    shell('am', 'force-stop', PACKAGE)
+    check(b'Success' in adb('install', '-r', current.path, timeout=150), 'In-place update failed')
+    check(installed_uid(current) == uid, 'Package UID changed during update')
+    start_activity()
+    find(RECEIVE_OFF)
+    check_guide_hidden()
+    check(display_alias() == alias, 'Display name changed during update')
+    check_permissions()
+    set_reception(True)
+    _, current_pin = receive_code()
+    set_reception(False)
+    check(current_pin == pin, 'Receiver fingerprint changed during update')
+    passed(f'In-place upgrade {previous.version}+{previous.code} → {current.version}+{current.code}'
+           ' preserved app UID, display name, guide preference and receiver identity')
+    # Export for the first time only after the upgrade. No stale external
+    # copy can satisfy the subsequent digest check.
+    check(shell('test', '!', '-e', '/sdcard/Download/' + FILENAME, '&&', 'echo', 'absent')
+          == 'absent', 'Unexpected pre-existing export')
+
+
 def transfer(library):
     port, pin = receive_code()
     find(RECEIVE_ON)
@@ -378,6 +472,9 @@ def transfer(library):
         adb('forward', '--remove', f'tcp:{local}')
     set_reception(False)
     passed('Disabled file reception and checked runtime permissions')
+    pair = upgrade_pair()
+    if pair:
+        upgrade(pair, pin)
     legacy = public_v02()
     export(payload, legacy)
     if not legacy:
