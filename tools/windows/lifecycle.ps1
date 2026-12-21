@@ -148,6 +148,13 @@ function Test-Launch([string]$Phase) {
             throw "Missing installed file $file"
         }
     }
+    # The fourth Windows FILEVERSION field comes from flutter --build-number.
+    # Ensure the actual installed runner matches the public release on both passes.
+    $version = (Get-Item -LiteralPath $exe).VersionInfo
+    if ($version.FilePrivatePart -ne [int]$tag.Substring(6)) {
+        throw "Installed runner build $($version.FilePrivatePart) does not match $tag"
+    }
+    Report "$Phase · installed runner $($version.FileVersion) matches $tag"
     Test-InstalledMedia $Phase
     $app = Start-Process -FilePath $exe -WorkingDirectory $dir -PassThru
     try {
