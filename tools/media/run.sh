@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "Android audio check failed at run.sh line $LINENO" >&2' ERR
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
 [[ "${EASYLINK_AUDIO_CI:-}" =~ ^[0-9a-f]{32}$ ]]
 apk=EasyLink/app/build/app/outputs/flutter-apk/app-debug.apk
@@ -43,14 +44,28 @@ pkg=io.easylinklabs.easylink
 device install -t "$apk"
 device shell input keyevent KEYCODE_WAKEUP
 device shell wm dismiss-keyguard
+echo 'Granting only RECORD_AUDIO on the disposable AVD.'
 device shell pm grant "$pkg" android.permission.RECORD_AUDIO
 check_permissions() {
-  local state
+  local state camera
   state="$(device shell dumpsys package "$pkg")"
-  grep -Fq 'android.permission.RECORD_AUDIO: granted=true' <<< "$state"
-  grep -Fq 'android.permission.CAMERA: granted=false' <<< "$state"
+  # Before first launch Android can omit a never-requested permission from
+  # the runtime list. Require its manifest declaration, no grant and no use.
+  grep -E 'android\.permission\.(RECORD_AUDIO|CAMERA)(:|[[:space:]]|$)' <<< "$state" || true
+  grep -Eq 'android\.permission\.RECORD_AUDIO:[[:space:]]*granted=true' <<< "$state"
+  grep -Eq '^[[:space:]]+android\.permission\.CAMERA(:|[[:space:]]|$)' <<< "$state"
+  if grep -Eq 'android\.permission\.CAMERA:[[:space:]]*granted=true' <<< "$state"; then
+    echo 'Unexpected CAMERA grant' >&2
+    return 1
+  fi
+  camera="$(device shell cmd appops get "$pkg" CAMERA)"
+  if [[ "$camera" == *time=* || "$camera" == *running* || "$camera" == *Error* ]]; then
+    echo 'Cannot confirm unused CAMERA app-op' >&2
+    return 1
+  fi
 }
 check_permissions
+echo 'Launching the one-time audio probe.'
 device shell "run-as $pkg sh -c 'mkdir -p files && echo $EASYLINK_AUDIO_CI > files/audio-ci-once'"
 device shell am start -W -n "$pkg/.MainActivity" >/dev/null
 last=''
@@ -67,7 +82,7 @@ for _ in {1..120}; do
   esac
   sleep 1
 done
-[[ "$last" == RELEASED ]]
+[[ "$last" == RELEASED ]] || { echo 'Probe never reported release.' >&2; exit 1; }
 check_permissions
 # No raw logs, SDP, sound or APK are exported from this job.
 for _ in {1..15}; do
