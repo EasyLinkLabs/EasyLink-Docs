@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: EasyLinkLabs/EasyLink
-          ref: 32dc82a5845181558c08b6eb8afb3615ef82340a
+          ref: 8a9b5bfd7f253737adba8a4d125b4f40081a8324
           path: EasyLink
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
@@ -40,7 +40,7 @@ jobs:
           flutter-version: '3.41.9'
       - name: Build a temporary debug entry point with the pinned client's real WebRTC plugin
         run: |
-          test "$(git -C EasyLink rev-parse HEAD)" = 32dc82a5845181558c08b6eb8afb3615ef82340a
+          test "$(git -C EasyLink rev-parse HEAD)" = 8a9b5bfd7f253737adba8a4d125b4f40081a8324
           cp tools/media/audio_ci.dart EasyLink/app/lib/
           cd EasyLink/app
           flutter pub get --enforce-lockfile
