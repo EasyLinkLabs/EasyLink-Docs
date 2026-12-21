@@ -52,7 +52,7 @@
 
 ## 复现
 
-从文档仓库根目录运行，两个代码仓库置于同一父目录。使用上面固定的核心版本，先按[客户端测试说明](https://github.com/EasyLinkLabs/EasyLink/blob/main/app/README.md#linux-本机联调)生成动态库。双向大文件测试需要可信网络和至少 4 GiB 可用临时空间。官方 CLI 压缩包的来源与校验见[互操作记录](localsend-check.md)。
+从文档仓库根目录运行，两个代码仓库置于同一父目录。使用上面固定的核心版本，先按[客户端测试说明](https://github.com/EasyLinkLabs/EasyLink/blob/main/app/README.zh-CN.md#linux-本机联调)生成动态库。双向大文件测试需要可信网络和至少 4 GiB 可用临时空间。官方 CLI 压缩包的来源与校验见[互操作记录](localsend-check.md)。
 
 ```sh
 lib=../EasyLink-Core/target/debug/libeasylink_core.so
