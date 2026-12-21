@@ -148,7 +148,14 @@ def launch(apk):
 
 
 def receive_code():
-    tap(find('显示收件码'))
+    button = find('显示收件码')
+    # Only log allowlisted phase names. No digests, addresses or real aliases.
+    for node in nodes():
+        stage = node.get('resource-id', '').split('receiver-profile-')[-1]
+        if node.get('package') == PACKAGE and stage in {
+                'read', 'generate', 'validate', 'commit', 'check', 'devices', 'unavailable', 'ready'}:
+            print('Receiver profile state:', stage)
+    tap(button)
     find('秒后过期')
     for _ in range(5):
         # Read this emulator's own short-lived code entirely in memory.
@@ -290,11 +297,15 @@ def verify_restart(pin):
     set_reception(True)
     _, restarted_pin = receive_code()
     set_reception(False)
-    check(restarted_pin == pin, 'Receiver fingerprint changed after restart')
-    passed('Decoded a new receive code and confirmed the receiver identity survived restart')
+    same_identity = restarted_pin == pin
+    if same_identity:
+        passed('Decoded a new receive code and confirmed the receiver identity survived restart')
+    else:
+        print('Receiver fingerprint changed after restart')
     tap(find('传输记录', tab=True))
     verify_received_entry()
     passed('Verified received file name, sender and status after force-stop and restart')
+    check(same_identity, 'Receiver fingerprint changed after restart')
 
 
 def transfer(library):
