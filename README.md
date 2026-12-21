@@ -9,7 +9,8 @@ EasyLink 面向第一次使用跨设备传输工具的人。目标是让安卓�
 | 内容 | 入口 |
 | --- | --- |
 | 接下来的开发顺序 | **[当前路线图 · v0.3 至 v1.0](roadmap.md)** · [iPhone 与 Mac 的分工](roadmap.md#iphone-与-mac-的分工) |
-| 本轮交付、证据和未通过项 | **[v0.6.0 苹果设备开发进展](preview-06.md)** · [苹果设备使用指南](apple.md) |
+| 本轮交付、证据和未通过项 | **[v0.7.0 稳定性和易用性](preview-07.md)** |
+| 苹果平台 | [v0.6.0 苹果设备开发进展](preview-06.md) · [苹果设备使用指南](apple.md) |
 | Windows 麦克风 | [v0.5.0 Windows 麦克风测试版](preview-05.md) · [一个人检查麦克风](tools/windows/microphone-check.md) |
 | Windows 摄像头 | [v0.4.0 摄像头测试版](preview-04.md) · [一个人检查画面](tools/windows/camera-check.md) |
 | 与官方版本互传 | [LocalSend CLI 1.19.1 双向测试](localsend-check.md) |
