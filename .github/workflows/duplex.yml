@@ -39,7 +39,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: EasyLinkLabs/EasyLink-Core
-          ref: aeaa30842f97706dac5579115399207baf0f0a26
+          ref: 2575f76da82bf7572cf3fd15f20548b7a8177f63
           path: EasyLink-Core
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
@@ -73,7 +73,7 @@ jobs:
         working-directory: EasyLink-Core
         run: cargo build --locked --release --lib
       - name: Verify HTTPS loopback without relying on multicast
-        run: python tools/duplex.py "$CORE" --mib 64 --reverse-mib 64 --loopback
+        run: python tools/duplex.py "$CORE" --mib 64 --reverse-mib 64 --loopback --stable
       - name: Test same-host multicast discovery and transfer (probe on macOS)
         run: |
           if python tools/duplex.py "$CORE" --mib 64 --reverse-mib 64; then

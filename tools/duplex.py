@@ -45,7 +45,7 @@ class Job:
             raise RuntimeError("Could not respond to a file request")
 
 
-def peer(library, pipe, amount, loopback):
+def peer(library, pipe, amount, loopback, stable):
     lib = c.CDLL(library)
     for name, args, result in [
         ('el_start_v1', [c.c_char_p], c.c_void_p),
@@ -66,7 +66,6 @@ def peer(library, pipe, amount, loopback):
                 output.write(chunk)
                 digest.update(chunk)
         alias = 'test-' + secrets.token_hex(8)
-        rx = Job(stack, lib, action='listen', alias=alias)
         deadline = time.monotonic() + 300
 
         def pause():
@@ -74,9 +73,22 @@ def peer(library, pipe, amount, loopback):
                 raise TimeoutError("No progress")
             time.sleep(.01)
 
+        # Exercise the same file credential on overlapping send/listen jobs.
+        # The credential is local to this child, never logged or sent via Pipe.
+        options = {}
+        if stable:
+            issuer = Job(stack, lib, action='fileIdentity')
+            while not (credential := issuer.event()):
+                pause()
+            assert credential['type'] == 'fileIdentity'
+            options = dict(identity=credential, icon='tablet')
+        rx = Job(stack, lib, action='listen', alias=alias, **options)
         while not (identity := rx.event()):
             pause()
         assert identity['type'] == 'listening'
+        if stable:
+            assert identity['fingerprint'] == credential['fingerprint']
+            assert identity['icon'] == 'tablet'
         pipe.send((identity['fingerprint'], file.name, file.stat().st_size, digest.digest(), alias,
                    identity['port']))
         if not pipe.poll(60):
@@ -109,7 +121,7 @@ def peer(library, pipe, amount, loopback):
                 raise RuntimeError("Only one peer discovered the other")
             print(f'{amount} MiB: discovered peer, no self entry', flush=True)
         tx = Job(stack, lib, action='send', alias=alias, endpoint=match,
-                 fingerprint=pin, files=[str(file)])
+                 fingerprint=pin, files=[str(file)], **options)
         states = {}
         done = sent = False
         saved = Path(scratch) / name
@@ -122,6 +134,8 @@ def peer(library, pipe, amount, loopback):
                 if kind == 'offer':
                     allowed = (msg['alias'] == other and len(msg['files']) == 1 and
                                msg['files'][0]['name'] == name and msg['files'][0]['size'] == size)
+                    if stable:
+                        allowed = allowed and msg.get('fingerprint') == pin and msg.get('icon') == 'tablet'
                     rx.decide(action='accept' if allowed else 'reject', id=msg['id'], directory=scratch)
                 elif kind == 'progress':
                     phase = msg['phase']
@@ -146,11 +160,13 @@ if __name__ == '__main__':
     parser.add_argument('--reverse-mib', type=int, default=4)
     parser.add_argument('--loopback', action='store_true',
                         help='test pinned HTTPS via 127.0.0.1 without requiring multicast')
+    parser.add_argument('--stable', action='store_true',
+                        help='reuse the same test identity for sending and receiving on each side')
     args = parser.parse_args()
     if not (1 <= args.mib <= 1024 and 1 <= args.reverse_mib <= 1024 and __debug__):
         parser.error("Use 1–1024 MiB and enable Python assertions")
     ctx = mp.get_context('spawn')
-    children = [ctx.Process(target=peer, args=(str(args.library.resolve()), pipe, size, args.loopback))
+    children = [ctx.Process(target=peer, args=(str(args.library.resolve()), pipe, size, args.loopback, args.stable))
                 for pipe, size in zip(ctx.Pipe(), (args.mib, args.reverse_mib))]
     for child in children:
         child.start()
