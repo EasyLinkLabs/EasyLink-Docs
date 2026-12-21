@@ -3,7 +3,9 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:easylink/media_session.dart';
+import 'package:easylink/pairing_code.dart' show isLanAddress;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 const _dir = '/data/user/0/io.easylinklabs.easylink/files';
@@ -18,6 +20,75 @@ void _stage(String name) {
   File('$_dir/audio-ci-next').renameSync('$_dir/audio-ci-status');
 }
 
+// Observe only the method-name prefix, never arguments or results. Calls,
+// handlers and response futures still go through Flutter's real messenger.
+class _ProbeBinding extends WidgetsFlutterBinding {
+  ValueChanged<String>? mark;
+
+  @override
+  BinaryMessenger createBinaryMessenger() =>
+      _ProbeMessenger(super.createBinaryMessenger(), this);
+}
+
+class _ProbeMessenger implements BinaryMessenger {
+  _ProbeMessenger(this.real, this.binding);
+  final BinaryMessenger real;
+  final _ProbeBinding binding;
+
+  @override
+  Future<ByteData?>? send(String channel, ByteData? message) {
+    if (binding.mark != null &&
+        channel == 'FlutterWebRTC.Method' &&
+        message != null) {
+      final name = const StandardMessageCodec().readValue(ReadBuffer(message));
+      final stage = switch (name) {
+        'initialize' => 'RTC_INIT',
+        'getUserMedia' => 'GET_USER_MEDIA',
+        'createPeerConnection' => 'CREATE_PEER',
+        'addTransceiver' => 'ADD_TRANSCEIVER',
+        'createOffer' => 'CREATE_OFFER',
+        'createAnswer' => 'CREATE_ANSWER',
+        'setLocalDescription' => 'GATHER_ICE',
+        'getLocalDescription' => 'FILTER_LAN_SDP',
+        'setRemoteDescription' => 'APPLY_REMOTE_SDP',
+        _ => null,
+      };
+      if (stage != null) binding.mark!(stage);
+    }
+    return real.send(channel, message);
+  }
+
+  @override
+  void setMessageHandler(String channel, MessageHandler? handler) =>
+      real.setMessageHandler(channel, handler);
+
+  @override
+  Future<void> handlePlatformMessage(
+    String channel,
+    ByteData? data,
+    PlatformMessageResponseCallback? callback,
+  ) =>
+      // ignore: deprecated_member_use
+      real.handlePlatformMessage(channel, data, callback);
+}
+
+Future<Set<String>> _lan() async =>
+    (await NetworkInterface.list(type: InternetAddressType.IPv4))
+        .expand((nic) => nic.addresses)
+        .map((ip) => ip.address)
+        .where(isLanAddress)
+        .toSet();
+
+Future<void> _waitForLan() async {
+  // sys.boot_completed may precede DHCP. Do not keep this first address
+  // snapshot: Android can bring up another interface during ICE gathering.
+  final elapsed = Stopwatch()..start();
+  while ((await _lan()).isEmpty) {
+    _require(elapsed.elapsed.inSeconds < 15);
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+  }
+}
+
 Future<void> _until(bool Function() ready) async {
   final elapsed = Stopwatch()..start();
   while (!ready()) {
@@ -27,7 +98,7 @@ Future<void> _until(bool Function() ready) async {
 }
 
 Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+  final binding = _ProbeBinding();
   final guard = File('$_dir/audio-ci-once');
   if (!Platform.isAndroid ||
       !kDebugMode ||
@@ -46,20 +117,20 @@ Future<void> main() async {
   await WidgetsBinding.instance.endOfFrame;
   var step = 'START';
   void mark(String next) => _stage(step = next);
-  mark('LOCAL_ADDRESSES');
+  mark('WAIT_FOR_LAN');
   try {
-    final addresses = (await NetworkInterface.list(
-      type: InternetAddressType.IPv4,
-    )).expand((nic) => nic.addresses).map((ip) => ip.address).toSet();
-    _require(addresses.isNotEmpty);
-    await _exercise(addresses, mark).timeout(const Duration(seconds: 100));
+    await _waitForLan();
+    binding.mark = mark;
+    await _exercise(mark).timeout(const Duration(seconds: 100));
     mark('RELEASED');
   } catch (_) {
     _stage('FAILED_$step');
+  } finally {
+    binding.mark = null;
   }
 }
 
-Future<void> _exercise(Set<String> local, void Function(String) mark) async {
+Future<void> _exercise(void Function(String) mark) async {
   final toPhone = StreamController<SignalMessage>();
   final toViewer = StreamController<SignalMessage>();
   final descriptions = <String>{};
@@ -70,6 +141,8 @@ Future<void> _exercise(Set<String> local, void Function(String) mark) async {
     SignalMessage message,
   ) async {
     if (message case {'sdp': String sdp, 'type': String type}) {
+      mark('CHECK_AUDIO_DESCRIPTION');
+      _require(type == (to == toViewer ? 'offer' : 'answer'));
       final lines = sdp.split('\r\n');
       _require(
         lines
@@ -79,9 +152,18 @@ Future<void> _exercise(Set<String> local, void Function(String) mark) async {
       );
       final candidates = lines.where((line) => line.startsWith('a=candidate:'));
       _require(candidates.isNotEmpty);
+      mark(type == 'offer' ? 'CHECK_OFFER_LAN' : 'CHECK_ANSWER_LAN');
+      final local = await _lan();
+      _require(local.isNotEmpty);
       for (final candidate in candidates) {
         final fields = candidate.split(' ');
-        _require(fields[7] == 'host' && local.contains(fields[4]));
+        _require(
+          fields.length >= 8 &&
+              fields[2].toLowerCase() == 'udp' &&
+              fields[6] == 'typ' &&
+              fields[7] == 'host' &&
+              local.contains(fields[4]),
+        );
       }
       descriptions.add(type);
       mark(type == 'offer' ? 'AUDIO_OFFER' : 'AUDIO_ANSWER');
@@ -111,7 +193,7 @@ Future<void> _exercise(Set<String> local, void Function(String) mark) async {
     receiver.approve();
     await _until(() => sender.phase == PreviewPhase.ready);
     _require(sender.rtc == null);
-    mark('GET_USER_MEDIA');
+    mark('START_SHARING');
     await sender.startSharing();
     _require(!sender.ended);
     await _until(() {
@@ -120,6 +202,7 @@ Future<void> _exercise(Set<String> local, void Function(String) mark) async {
           receiver.active &&
           receiver.rtc?.receivedAudio != null;
     });
+    mark('VERIFY_TRACKS');
     _require(descriptions.containsAll(['offer', 'answer']));
     final audio = receiver.rtc!.receivedAudio!;
     _require(audio.kind == 'audio' && !audio.enabled);

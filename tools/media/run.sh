@@ -77,7 +77,15 @@ for _ in {1..120}; do
     last="$stage"
   fi
   case "$stage" in
-    FAILED_*) exit 1 ;;
+    FAILED_*)
+      check_permissions
+      ops="$(device shell cmd appops get "$pkg" RECORD_AUDIO)"
+      if [[ "$ops" == *time=* || "$ops" == *running* ]]; then
+        echo 'Android AppOps saw microphone access before the probe failed.'
+      else
+        echo 'Android AppOps did not confirm microphone access before failure.'
+      fi
+      exit 1 ;;
     RELEASED) break ;;
   esac
   sleep 1
