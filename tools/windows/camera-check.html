@@ -1,0 +1,472 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:,">
+<title>摄像头自检 · EasyLink 易连</title>
+<style>
+:root {color-scheme:light;--ink:#123832;--muted:#486560;--green:#086557;--edge:#d5e4dc;--paper:#fff;--field:#f3f8f4;--hint:#d9f5e8;--warn:#8b4905;--error:#af3028;font:16px/1.6 system-ui,"Microsoft YaHei",sans-serif;color:var(--ink);background:var(--field)}
+* {box-sizing:border-box}
+body {margin:0 auto;padding:0 clamp(14px,4vw,50px) 32px;max-width:1240px}
+header,.row,.badge,.logo,button,.status,summary {display:flex;align-items:center}
+header,.row,summary {justify-content:space-between;gap:10px}
+header {padding:24px 0 18px}
+.logo {gap:9px;font-size:21px;font-weight:760;letter-spacing:-.04em}
+.logo svg {width:36px}
+.badge {border-radius:30px;background:var(--hint);color:var(--green);font-size:13px;gap:7px;padding:6px 13px;font-weight:650}
+.badge svg {width:17px}
+h1,h2,p,dl,dd {margin:0}
+h1 {font-size:clamp(27px,4vw,39px);line-height:1.3;letter-spacing:-.04em}
+h2 {font-size:18px}
+p,dt {color:var(--muted)}
+h1+p {margin-top:8px}
+.controls,.panel {background:var(--paper);border:1px solid var(--edge);border-radius:19px;padding:20px}
+.controls {margin:22px 0 16px}
+.actions {display:grid;grid-template-columns:max-content 1fr max-content max-content;gap:10px}
+button,select {border:1px solid var(--edge);border-radius:12px;min-height:46px;font:inherit;color:inherit;background:var(--paper);padding:7px 16px;font-weight:600;min-width:0;max-width:100%}
+select {width:100%;padding-right:8px}
+button {justify-content:center;gap:8px;cursor:pointer}
+button svg {width:18px;flex:none}
+button:hover:enabled {border-color:var(--green)}
+#start {background:var(--green);border-color:var(--green);color:#fff}
+#start:hover:enabled {background:#044c40}
+#stop:enabled {border-color:var(--error);color:var(--error)}
+:disabled {opacity:.62;cursor:default}
+:focus-visible {outline:3px solid #c57b11;outline-offset:3px}
+.status {align-items:baseline;margin-top:12px;gap:9px;font-size:14px}
+.status::before {content:"";width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}
+[data-tone="ok"] {color:var(--green)}
+[data-tone="warn"] {color:var(--warn)}
+[data-tone="error"] {color:var(--error)}
+.grid {display:grid;grid-template-columns:minmax(0,1.85fr) minmax(282px,1fr);gap:16px}
+.stage {position:relative;isolation:isolate;display:grid;place-items:center;background:#102e2e;color:#e7faf3;overflow:hidden;border-radius:19px;aspect-ratio:16/9;align-self:start}
+video {width:100%;height:100%;position:absolute;inset:0;object-fit:contain}
+.empty {font-weight:500;text-align:center;z-index:1;padding:0 12px}
+.empty svg {width:52px;display:block;margin:0 auto 12px;color:#bde9cf}
+[hidden] {display:none!important}
+.metrics {display:grid;grid-template-columns:1fr 1fr;gap:12px 16px;margin:18px 0;padding-bottom:17px;border-bottom:1px solid var(--edge)}
+dt {font-size:14px}
+dd {font-variant-numeric:tabular-nums;font-weight:650}
+.metrics dd {font-size:clamp(17px,2vw,23px);overflow-wrap:anywhere;line-height:1.4}
+.checks .row {padding:4px 0}
+.checks dd {text-align:right;font-size:15px}
+aside {margin:16px 0;padding-inline:3px;font-size:14px}
+details {border-top:1px solid var(--edge)}
+summary {cursor:pointer;padding:14px 3px;font-weight:650;list-style:none}
+summary::after {content:"+";color:var(--green);font-size:20px}
+details[open] summary::after {content:"−"}
+details p {margin:0 4px 14px;max-width:54em}
+@media (max-width:850px) {
+ .actions {grid-template-columns:1fr 1fr}
+ #scan,select {grid-column:1/-1}
+ .grid {grid-template-columns:1fr}
+ .metrics {grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media (max-width:540px) {
+ header {padding:18px 0}
+ .logo {font-size:19px}
+ .badge {font-size:12px;padding:5px 8px}
+ .panel,.controls {padding:14px}
+ button {padding:7px 8px}
+ .metrics {grid-template-columns:1fr 1fr}
+}
+@media (prefers-color-scheme:dark) {
+ :root {color-scheme:dark;--ink:#e7f6f1;--muted:#b8cfc7;--green:#8be2c5;--edge:#32534c;--paper:#192f2b;--field:#10221f;--hint:#214a40;--warn:#ffcc87;--error:#ffada3}
+ #start {color:#10221f}
+ #start:hover:enabled {background:#b5f3d6}
+ .stage {background:#081716}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">
+    <svg viewBox="0 0 1024 1024" aria-hidden="true">
+      <rect x="24" y="24" width="976" height="976" rx="222" fill="#086557"/>
+      <g transform="translate(512 512) rotate(45)" fill="none" stroke-linecap="round" stroke-width="98">
+        <path stroke="#F6FFF8" d="M-132 -68V-198a132 132 0 0 1 264 0V-68"/>
+        <path stroke="#B9F9A5" d="M132 68V198a132 132 0 0 1 -264 0V68"/>
+        <path stroke="#B9F9A5" stroke-width="76" d="M0 -88V88"/>
+      </g>
+    </svg>EasyLink 易连
+  </div>
+  <span class="badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/></svg>仅本机 · 无声音</span>
+</header>
+<main>
+  <h1>摄像头自检</h1>
+  <p>先在易连里开启虚拟摄像头，再查找并选择 EasyLink Camera。开始后，试着在手机镜头前挥挥手。</p>
+  <section class="controls" aria-label="选择摄像头">
+    <div class="actions">
+      <button id="scan"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>查找设备</button>
+      <select id="device" aria-label="选择 EasyLink Camera" disabled><option value="">请先查找设备</option></select>
+      <button id="start" disabled><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 3v18l15-9Z"/></svg>开始自检</button>
+      <button id="stop" disabled><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>停止</button>
+    </div>
+    <p id="message" class="status" role="status">查找只读取设备列表。开始自检后才会打开你选中的摄像头。</p>
+  </section>
+  <div class="grid">
+    <section class="stage" aria-label="本机 WebRTC 接收端">
+      <video id="video" muted playsinline disablepictureinpicture disableremoteplayback aria-label="接收端解码画面"></video>
+      <div id="empty" class="empty">
+        <svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="3.4" aria-hidden="true"><rect x="5" y="15" width="36" height="34" rx="8"/><path d="m41 26 16-9v30l-16-9Z"/></svg>
+        <span id="emptyText">接收端画面将在这里显示</span>
+      </div>
+    </section>
+    <section class="panel" aria-labelledby="results">
+      <h2 id="results">本机接收端</h2>
+      <dl class="metrics">
+        <div><dt>分辨率</dt><dd id="resolution">—</dd></div>
+        <div><dt>解码帧率</dt><dd id="fps">—</dd></div>
+        <div><dt>已解码帧数</dt><dd id="frames">—</dd></div>
+        <div><dt>自检时长</dt><dd id="elapsed">00:00</dd></div>
+      </dl>
+      <dl class="checks" aria-live="polite">
+        <div class="row"><dt>摄像头输入</dt><dd id="input">未打开</dd></div>
+        <div class="row"><dt>视频解码</dt><dd id="decode">未开始</dd></div>
+        <div class="row"><dt>画面变化</dt><dd id="motion">未检测</dd></div>
+      </dl>
+    </section>
+  </div>
+  <aside>
+    <p>本页用 WebRTC 在同一台电脑上发送和接收视频，不录制、不上传，也不请求麦克风。切到其他标签页或关闭本页会停止自检。实际会议效果需另行验证。</p>
+  </aside>
+  <details id="permissions">
+    <summary>为什么找不到 EasyLink Camera？</summary>
+    <p>在 Windows 11 x64 上先安装易连的虚拟摄像头组件。确认安卓手机已经允许用作电脑摄像头，且 Windows 端已开启输出。</p>
+    <p>浏览器可能在授权前隐藏设备名称。只在可信的本机自检页，点地址栏左侧的站点信息，进入网站权限，允许摄像头后刷新页面再查找。请保留麦克风关闭状态。若双击打开的文件没有此设置，请按随附说明用本机服务打开。</p>
+    <p>本页不会尝试默认摄像头。系统策略不允许访问时，请保留安全防护并结束测试。</p>
+  </details>
+  <details>
+    <summary>怎样判断手机画面正常？</summary>
+    <p>画面中能看到你实际的挥手动作，已解码帧数持续增加，并且显示「检测到变化」，说明本次画面通过了本机回环。只有解码数字增加，还不能确认手机画面有效。</p>
+    <p>静止、光线太暗或遮住镜头时，变化可能很少。关闭易连的虚拟摄像头或在手机撤销授权后，检查旧画面是否消失。设备可能断开，也可能继续送出黑帧。如果还看得到新动作或停在上一帧，请停止自检并记录异常。</p>
+  </details>
+</main>
+<script>
+'use strict';
+
+const byId = id => document.getElementById(id);
+const scan = byId('scan'), device = byId('device'), start = byId('start'), stop = byId('stop');
+const video = byId('video'), media = navigator.mediaDevices;
+let choices = [];
+let current = null;
+
+function write(id, text, tone = '') {
+  const target = byId(id);
+  if (target.textContent !== text) target.textContent = text;
+  if (target.dataset.tone !== tone) target.dataset.tone = tone;
+}
+
+function resetChoices(text) {
+  choices = [];
+  device.replaceChildren(new Option(text, ''));
+  device.disabled = start.disabled = true;
+}
+
+// MFCreateVirtualCamera may add a localized Windows suffix. Do not use
+// substring matching or accept a browser alias for the default device.
+const names = new Set(['EasyLink Camera']);
+for (const suffix of ['Windows Virtual Camera', 'Windows 虚拟摄像头', 'Windows 虚拟相机',
+                      'Windows 虛擬攝影機', 'Windows 虛擬相機']) {
+  for (const tail of [' (' + suffix + ')', '（' + suffix + '）', ' ' + suffix]) {
+    names.add('EasyLink Camera' + tail);
+  }
+}
+function eligible(d) {
+  return d.kind === 'videoinput' && !!d.deviceId &&
+    !['default', 'communications'].includes(d.deviceId) && names.has(d.label);
+}
+function selected() {
+  return choices[Number(device.value) - 1];
+}
+
+scan.onclick = async () => {
+  if (current || scan.disabled) return;
+  resetChoices('正在查找…');
+  scan.disabled = true;
+  write('message', '正在核对摄像头名称…');
+  try {
+    const listed = await media.enumerateDevices();
+    const cameras = listed.filter(eligible);
+    if (!cameras.length) {
+      resetChoices('没有可选的易连摄像头');
+      byId('permissions').open = true;
+      write('message', listed.some(d => d.kind === 'videoinput' && d.label)
+        ? '未找到可识别的 EasyLink Camera。请检查安装和授权。'
+        : '没有可核对的摄像头名称。请检查本机站点权限后再查找。', 'warn');
+      return;
+    }
+    if (new Set(cameras.map(d => d.label)).size !== cameras.length) {
+      resetChoices('出现同名设备');
+      write('message', '找到同名的 EasyLink Camera，无法区分。请检查系统设备列表后再试。', 'warn');
+      return;
+    }
+    choices = cameras;
+    device.replaceChildren(new Option('请选择摄像头', ''));
+    choices.forEach((d, i) => device.add(new Option(d.label, String(i + 1))));
+    device.disabled = false;
+    write('message', '请选择你安装的 EasyLink Camera，再点「开始自检」。');
+  } catch {
+    resetChoices('无法读取设备列表');
+    write('message', '无法读取摄像头列表。请检查网站权限并保持本页可见。', 'error');
+  } finally {
+    scan.disabled = false;
+  }
+};
+device.onchange = () => { start.disabled = !!current || !selected(); };
+
+class CheckError extends Error {}
+function describe(error) {
+  if (error instanceof CheckError) return error.message;
+  switch (error.name) {
+    case 'NotAllowedError': return '未获得摄像头权限。请核对浏览器和 Windows 的摄像头权限。';
+    case 'NotReadableError': return '设备暂时不可用。请关闭占用摄像头的其他应用后重试。';
+    case 'OverconstrainedError':
+    case 'NotFoundError': return '所选设备已不可用。请重新查找 EasyLink Camera。';
+    default: return '无法启动本机回环。请使用近期版本的 Edge 或 Chrome，检查摄像头后重试。';
+  }
+}
+
+function finish(s, message = '自检已停止，画面已清除。', tone = '') {
+  if (s !== current) return;
+  current = null;
+  clearInterval(s.timer);
+  clearTimeout(s.deadline);
+  if (s.callback != null) video.cancelVideoFrameCallback(s.callback);
+  for (const track of [...(s.stream?.getTracks() ?? []), ...(s.remote?.getTracks() ?? [])]) {
+    track.stop();
+  }
+  for (const peer of [s.tx, s.rx]) peer?.close();
+  s.canvas.width = 0;
+  s.previous = null;
+  video.pause();
+  video.srcObject = null;
+  video.load();
+  byId('empty').hidden = false;
+  write('emptyText', '画面已清除');
+  write('input', '已关闭');
+  write('decode', '已停止');
+  write('motion', '已停止');
+  write('results', '上次自检读数');
+  write('message', message, tone);
+  stop.disabled = true;
+  scan.disabled = false;
+  resetChoices('请重新查找设备');
+}
+
+// Sample only freshly presented frames from the receiving peer. A healthy
+// decoder can receive black frames forever after the phone stops sharing.
+function inspect(s, now) {
+  if (s !== current) return;
+  s.callback = video.requestVideoFrameCallback(time => inspect(s, time));
+  if (now - s.sampleTime < 200) return;
+  s.sampleTime = now;
+  const ctx = s.ctx;
+  ctx.drawImage(video, 0, 0, 48, 27);
+  const rgba = ctx.getImageData(0, 0, 48, 27).data;
+  const luma = new Uint8Array(48 * 27);
+  let bright = 0, changes = 0;
+  for (let i = 0; i < luma.length; i++) {
+    const j = i * 4;
+    luma[i] = (54 * rgba[j] + 183 * rgba[j+1] + 19 * rgba[j+2]) >> 8;
+    if (luma[i] > 14) bright++;
+    if (s.previous && Math.abs(luma[i] - s.previous[i]) > 20) changes++;
+  }
+  s.previous = luma;
+  const black = bright < luma.length * 0.01;
+  if (black) s.changed = -Infinity;
+  else if (changes > luma.length * 0.02) s.changed = now;
+  if (black) write('motion', '接近全黑', 'warn');
+  else if (now - s.changed < 1500) write('motion', '检测到变化', 'ok');
+  else write('motion', '变化很少', 'warn');
+  byId('empty').hidden = true;
+}
+
+function clock(ms) {
+  const seconds = Math.floor(ms / 1000);
+  const pad = n => String(n).padStart(2, '0');
+  return pad(Math.floor(seconds / 60)) + ':' + pad(seconds % 60);
+}
+
+async function measure(s) {
+  if (s !== current || s.busy) return;
+  s.busy = true;
+  try {
+    const now = performance.now();
+    write('elapsed', clock(now - s.since));
+    write('input', s.input.muted ? '暂无输入' : '已打开', s.input.muted ? 'warn' : 'ok');
+    if (s.sampleTime && now - s.sampleTime > 2000) write('motion', '无新画面', 'warn');
+    const stats = await s.rx.getStats();
+    if (s !== current) return;
+    const inbound = Array.from(stats.values()).find(
+      r => r.type === 'inbound-rtp' && r.kind === 'video');
+    if (!Number.isFinite(inbound?.framesDecoded)) return;
+    const decoded = inbound.framesDecoded;
+    if (s.last && inbound.timestamp > s.last.timestamp) {
+      const rate = (decoded - s.last.framesDecoded) * 1000 / (inbound.timestamp - s.last.timestamp);
+      if (rate >= 0) write('fps', rate.toFixed(1) + ' fps');
+    }
+    if (decoded > (s.last?.framesDecoded ?? 0)) s.lastDecoded = now;
+    s.last = inbound;
+    write('frames', String(decoded));
+    if (decoded > 0) {
+      if (s.deadline) {
+        clearTimeout(s.deadline);
+        s.deadline = null;
+        write('message', '请观察接收端能否同步显示你的动作。完成后点「停止」。', 'ok');
+      }
+      if (inbound.frameWidth && inbound.frameHeight) {
+        write('resolution', inbound.frameWidth + ' × ' + inbound.frameHeight);
+      }
+      const fresh = now - s.lastDecoded < 2000;
+      write('decode', fresh ? '正在解码' : '解码停滞', fresh ? 'ok' : 'warn');
+    }
+  } catch {
+    finish(s, '读取解码数据失败，请重新自检。', 'error');
+  } finally {
+    s.busy = false;
+  }
+}
+
+function failed(s) {
+  if (s === current) finish(s, '所选摄像头已断开，请检查易连的共享状态。', 'warn');
+}
+async function available(s) {
+  const list = await media.enumerateDevices();
+  const matches = list.filter(d => eligible(d) && d.label === s.choice.label);
+  return matches.length === 1 && matches[0].deviceId === s.choice.deviceId;
+}
+
+// Exchange the two descriptions in memory. No signaling service or external
+// STUN/TURN servers. Each peer accepts only its sibling's host candidates.
+function connect(from, to, s) {
+  const waiting = [];
+  let hostCandidates = 0;
+  const add = c => to.addIceCandidate(c).catch(() => failed(s));
+  from.onicecandidate = ({candidate}) => {
+    if (s !== current) return;
+    if (!candidate && !hostCandidates) {
+      finish(s, '浏览器没有提供本机 WebRTC 地址，可能受网络或组织策略限制。请保留安全防护。', 'warn');
+      return;
+    }
+    if (candidate?.type !== 'host') return;
+    hostCandidates++;
+    if (to.remoteDescription) add(candidate);
+    else waiting.push(candidate);
+  };
+  from.onconnectionstatechange = () => {
+    if (s === current && ['failed', 'closed', 'disconnected'].includes(from.connectionState)) {
+      finish(s, '本机回环已断开，请重新自检。', 'warn');
+    }
+  };
+  return async description => {
+    await to.setRemoteDescription(description);
+    if (s === current) waiting.splice(0).forEach(add);
+  };
+}
+
+async function beginLoopback(s) {
+  try {
+    if (!await available(s)) throw new CheckError('设备列表已变化，请重新查找。');
+    if (s !== current) return;
+    const stream = await media.getUserMedia({
+      video: {
+        deviceId: {exact: s.choice.deviceId},
+        width: {ideal: 1280}, height: {ideal: 720}, frameRate: {ideal: 30}
+      },
+      audio: false
+    });
+    if (s !== current) {
+      stream.getTracks().forEach(track => track.stop());
+      return;
+    }
+    s.stream = stream;
+    const track = stream.getVideoTracks()[0];
+    if (stream.getTracks().length !== 1 || !track || track.readyState !== 'live' ||
+        track.getSettings().deviceId !== s.choice.deviceId || track.label !== s.choice.label) {
+      throw new CheckError('返回的设备与选择不符，已停止自检。');
+    }
+    s.input = track;
+    track.onended = () => failed(s);
+    s.since = performance.now();
+    write('input', '已打开', 'ok');
+    write('decode', '等待视频');
+    write('message', '正在建立本机 WebRTC 连接…');
+    s.tx = new RTCPeerConnection({iceServers: []});
+    s.rx = new RTCPeerConnection({iceServers: []});
+    const offerTo = connect(s.tx, s.rx, s);
+    const answerTo = connect(s.rx, s.tx, s);
+    s.rx.ontrack = event => {
+      if (s !== current || event.track.kind !== 'video' || s.remote) {
+        event.track.stop();
+        failed(s);
+        return;
+      }
+      s.remote = new MediaStream([event.track]);
+      video.srcObject = s.remote;
+      video.play().catch(() => failed(s));
+      s.callback = video.requestVideoFrameCallback(time => inspect(s, time));
+    };
+    s.tx.addTransceiver(track, {direction: 'sendonly', streams: [stream]});
+    s.timer = setInterval(() => measure(s), 750);
+    s.deadline = setTimeout(() => finish(s, '15 秒内没有解码出画面。请检查易连输出后重试。', 'warn'), 15000);
+    const offer = await s.tx.createOffer();
+    await s.tx.setLocalDescription(offer);
+    await offerTo(offer);
+    const answer = await s.rx.createAnswer();
+    await s.rx.setLocalDescription(answer);
+    await answerTo(answer);
+  } catch (error) {
+    finish(s, describe(error), 'error');
+  }
+}
+
+start.onclick = () => {
+  const choice = selected();
+  if (current || !choice || !eligible(choice) || document.hidden) return;
+  const canvas = document.createElement('canvas');
+  canvas.width = 48;
+  canvas.height = 27;
+  const session = {
+    choice, canvas, ctx: canvas.getContext('2d', {willReadFrequently: true}),
+    changed: -Infinity, sampleTime: 0
+  };
+  current = session;
+  scan.disabled = device.disabled = start.disabled = true;
+  stop.disabled = false;
+  write('results', '本机接收端');
+  for (const id of ['resolution', 'fps', 'frames']) write(id, '—');
+  write('elapsed', '00:00');
+  write('input', '正在打开');
+  write('decode', '等待输入');
+  write('motion', '未检测');
+  write('message', '只会打开选中的 EasyLink Camera。');
+  write('emptyText', '等待接收端画面…');
+  beginLoopback(session);
+};
+stop.onclick = () => { if (current) finish(current); };
+function stopWhenHidden() {
+  if (current) finish(current, '离开页面，自检已停止。');
+}
+window.addEventListener('pagehide', stopWhenHidden);
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopWhenHidden(); });
+if (window.top !== window ||
+    !(location.protocol === 'file:' || (location.protocol === 'http:' && location.hostname === '127.0.0.1')) ||
+    !window.isSecureContext || !media?.enumerateDevices || !media.getUserMedia ||
+    !window.RTCPeerConnection || !video.requestVideoFrameCallback) {
+  scan.disabled = true;
+  write('message', '请在本机使用新版 Edge 或 Chrome 打开本页。', 'warn');
+} else {
+  media.addEventListener('devicechange', async () => {
+    const s = current;
+    if (!s) return;
+    try { if (!await available(s)) failed(s); }
+    catch { failed(s); }
+  });
+}
+</script>
+</body>
+</html>
