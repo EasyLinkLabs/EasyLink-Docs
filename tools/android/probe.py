@@ -1,4 +1,4 @@
-"""Published APK tests, restricted to the disposable EasyLinkCI Android emulator."""
+"""APK release tests, restricted to the disposable EasyLinkCI Android emulator."""
 import ctypes as c
 import hashlib
 import os
@@ -18,6 +18,8 @@ PACKAGE = 'io.easylinklabs.easylink'
 SERIAL = 'emulator-5568'
 SENDER = 'EasyLink-CI'
 FILENAME = 'EasyLink-CI.bin'
+RECEIVE_OFF = '开启后，附近设备可以找到你'
+RECEIVE_ON = '已开启，每次收件都需要你同意'
 
 
 def check(condition, reason):
@@ -56,6 +58,13 @@ def check_permissions():
               f'Expected {item} to remain ungranted')
 
 
+def public_v02():
+    # Docs can still be testing the previous public pair. The client build's
+    # pre-release gate must always exercise the new navigation and persistence.
+    return (os.environ.get('GITHUB_REPOSITORY') == 'EasyLinkLabs/EasyLink-Docs' and
+            'versionName=0.2.0' in shell('dumpsys', 'package', PACKAGE).split())
+
+
 def nodes():
     # Never log the hierarchy, screenshots, aliases, fingerprints or QR payload.
     path = '/data/local/tmp/easylink-ci.xml'
@@ -75,21 +84,28 @@ def label(node):
 
 def screen_state(items):
     allowed = ['收到文件请求', SENDER, FILENAME, '接收', '拒绝', '显示收件码',
-               '允许接收文件', '收件箱', '已收到 1 个文件', '另存为', '已收文件',
+               '允许接收文件', '文件互传', '收件箱', '传输记录', '已接收', '清空记录',
+               '已收到 1 个文件', '另存为', '已收文件',
                '秒后过期', '关闭', '已开启', '开启后', '下载', 'Downloads', 'Save', 'SAVE',
                '暂时无法另存', '文件已另存', '正在处理', '没有可打开此文件的应用']
     return [key for key in allowed if any(key in label(n) for n in items)]
 
 
-def find(text, *, exact=False, timeout=35):
+def find(text, *, exact=False, tab=False, timeout=35):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         items = nodes()
         for node in items:
-            if node.get('package') != PACKAGE:
+            if node.get('package') != PACKAGE or node.get('enabled') == 'false':
                 continue
             value = label(node)
-            if value == text or (not exact and text in value):
+            if tab:
+                # Flutter appends a localized tab position. Match the button's
+                # title, never a receipt message mentioning the inbox.
+                if node.get('clickable') == 'true' and re.fullmatch(
+                        re.escape(text) + r'(?:[\s,，]+(?:第\s*\d+\s*个标签|Tab \d+).*)?', value):
+                    return node
+            elif value == text or (not exact and text in value):
                 return node
         time.sleep(.35)
     count = sum(n.get('package') == PACKAGE for n in items)
@@ -103,6 +119,12 @@ def tap(node):
     time.sleep(.5)
 
 
+def set_reception(enabled):
+    tap(find('允许接收文件'))
+    find(RECEIVE_ON if enabled else RECEIVE_OFF)
+    check_permissions()
+
+
 def launch(apk):
     check(b'Success' in adb('install', apk, timeout=150), 'Installation failed')
     shell('input', 'keyevent', 'KEYCODE_WAKEUP')
@@ -111,19 +133,17 @@ def launch(apk):
     time.sleep(1)
     shell('am', 'start', '-W', '-n', PACKAGE + '/.MainActivity')
     find('选择文件')
-    find('开启后，附近设备可以找到你')
+    find(RECEIVE_OFF)
     check_permissions()
-    passed('Installed the public APK, launched the file screen with receiving off')
-    tap(find('音视频预览'))
+    passed('Installed the APK, launched the file screen with receiving off')
+    tap(find('音视频预览', tab=not public_v02()))
     find('将手机连接到电脑')
     find('查找电脑', exact=True)
     check_permissions()
     passed('Opened media preview without granting camera or microphone permission')
     shell('input', 'keyevent', 'KEYCODE_BACK')
-    tap(find('允许接收文件'))
-    find('已开启，每次收件都需要你同意')
+    set_reception(True)
     find('显示收件码')
-    check_permissions()
     passed('Enabled file reception; camera and microphone remain ungranted')
 
 
@@ -197,8 +217,8 @@ def send(library, port, pin):
     raise TimeoutError('File transfer did not finish')
 
 
-def export(payload):
-    tap(find('收件箱', exact=True))
+def export(payload, legacy):
+    tap(find('收件箱', exact=legacy, tab=not legacy))
     find('已收文件')
     find(FILENAME)
     tap(find('另存为', exact=True))
@@ -221,7 +241,7 @@ def export(payload):
         if choices:
             tap(choices[0])
             break
-        if not system and any(label(n) == '收件箱' for n in items):
+        if legacy and not system and any(label(n) == '收件箱' for n in items):
             print('No DocumentsUI activity, retrying export once from the inbox')
             tap(find('收件箱', exact=True))
             tap(find('另存为', exact=True))
@@ -238,9 +258,30 @@ def export(payload):
     raise RuntimeError('Exported file not found or content mismatch')
 
 
+def verify_restart(pin):
+    tap(find('文件互传', tab=True))
+    find(RECEIVE_OFF)
+    old_pid = shell('pidof', PACKAGE)
+    shell('am', 'force-stop', PACKAGE)
+    shell('am', 'start', '-W', '-n', PACKAGE + '/.MainActivity')
+    find(RECEIVE_OFF)
+    check(shell('pidof', PACKAGE) != old_pid, 'App process did not restart')
+    tap(find('传输记录', tab=True))
+    find('清空记录')
+    find(FILENAME)
+    find('已接收')
+    passed('Verified received file name and status in local history after force-stop and restart')
+    tap(find('文件互传', tab=True))
+    set_reception(True)
+    _, restarted_pin = receive_code()
+    set_reception(False)
+    check(restarted_pin == pin, 'Receiver fingerprint changed after restart')
+    passed('Decoded a new receive code and confirmed the receiver identity survived restart')
+
+
 def transfer(library):
     port, pin = receive_code()
-    find('已开启，每次收件都需要你同意')
+    find(RECEIVE_ON)
     passed('Decoded and closed the in-app receive code without camera access')
     local = int(adb('forward', 'tcp:0', f'tcp:{port}'))
     try:
@@ -248,11 +289,12 @@ def transfer(library):
         passed('Linux sender and Android receiver confirmed a 1 MiB HTTPS transfer via ADB')
     finally:
         adb('forward', '--remove', f'tcp:{local}')
-    tap(find('允许接收文件'))
-    find('开启后，附近设备可以找到你')
-    check_permissions()
+    set_reception(False)
     passed('Disabled file reception and checked runtime permissions')
-    export(payload)
+    legacy = public_v02()
+    export(payload, legacy)
+    if not legacy:
+        verify_restart(pin)
 
 
 if __name__ == '__main__':
