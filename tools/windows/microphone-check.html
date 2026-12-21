@@ -243,11 +243,8 @@ function finish(s, message = '自检已停止，麦克风已关闭。', tone = '
   current = null;
   clearInterval(s.timer);
   clearTimeout(s.deadline);
-  s.source?.disconnect();
-  s.analyser?.disconnect();
-  s.silence?.disconnect();
-  s.samples?.fill(0);
-  if (s.context && s.context.state !== 'closed') s.context.close();
+  s.reader?.cancel().catch(() => {});
+  if (s.decoder && s.decoder.state !== 'closed') s.decoder.close();
   for (const track of [...(s.stream?.getTracks() ?? []), ...(s.remote?.getTracks() ?? [])]) {
     track.stop();
   }
@@ -276,7 +273,45 @@ function clock(ms) {
   return pad(Math.floor(seconds / 60)) + ':' + pad(seconds % 60);
 }
 
-// Read only decoded audio on the receiving peer. The output is discarded.
+// Consume encoded packets from the receiving peer only. WebCodecs decodes
+// Opus in memory. Nothing is written to a media track or audio destination.
+const decoderConfig = {codec: 'opus', sampleRate: 48000, numberOfChannels: 2};
+function sample(s, data) {
+  try {
+    if (s !== current) return;
+    const plane = new Float32Array(data.numberOfFrames);
+    let energy = 0;
+    for (let i = 0; i < data.numberOfChannels; ++i) {
+      data.copyTo(plane, {planeIndex: i, format: 'f32-planar'});
+      for (const value of plane) energy += value * value;
+    }
+    plane.fill(0);
+    s.energy += energy;
+    s.count += data.numberOfFrames * data.numberOfChannels;
+  } finally {
+    data.close();
+  }
+}
+async function decode(s, receiver) {
+  const error = () => finish(s, '本机音频解码失败。请使用新版 Edge 或 Chrome 重试。', 'error');
+  try {
+    s.decoder = new AudioDecoder({output: frame => sample(s, frame), error});
+    s.decoder.configure(decoderConfig);
+    s.reader = receiver.createEncodedStreams().readable.getReader();
+    while (s === current) {
+      const {done, value} = await s.reader.read();
+      if (s !== current) return;
+      if (done) return failed(s);
+      if (s.decoder.decodeQueueSize > 12) continue;
+      s.decoder.decode(new EncodedAudioChunk({
+        type: 'key', timestamp: Math.round(performance.now() * 1000), data: value.data
+      }));
+    }
+  } catch {
+    error();
+  }
+}
+
 async function measure(s) {
   if (s !== current || s.busy) return;
   s.busy = true;
@@ -288,30 +323,24 @@ async function measure(s) {
     if (s !== current) return;
     const inbound = Array.from(stats.values()).find(
       r => r.type === 'inbound-rtp' && r.kind === 'audio');
-    if (s.last && now - s.fresh > 1600) {
-      write('receive', '接收停滞', 'warn');
-      meter('暂无新音频');
+    if (inbound) write('packets', String(inbound.packetsReceived));
+    if (!s.count) {
+      if (now - s.fresh > 1600) {
+        write('receive', '接收停滞', 'warn');
+        meter('暂无新音频');
+      }
+      return;
     }
-    if (!inbound?.packetsReceived) return;
-    write('packets', String(inbound.packetsReceived));
-    const type = stats.get(inbound.codecId)?.mimeType;
-    if (type) write('codec', type.split('/').pop().toUpperCase());
-    const prior = s.last;
-    s.last = inbound;
-    if (!prior || inbound.packetsReceived <= prior.packetsReceived) return;
-    if (!s.analyser || s.context.state !== 'running' || s.remote.getAudioTracks()[0].muted) return;
-    s.analyser.getFloatTimeDomainData(s.samples);
-    let energy = 0;
-    for (const sample of s.samples) energy += sample * sample;
-    s.samples.fill(0);
     if (s.deadline) {
       clearTimeout(s.deadline);
       s.deadline = null;
+      write('codec', 'OPUS');
       write('message', '对着手机说话、停顿，再静音。观察音量条是否同步变化。', 'ok');
     }
     s.fresh = now;
     write('receive', '正在接收', 'ok');
-    const db = 10 * Math.log10(energy / s.samples.length);
+    const db = 10 * Math.log10(s.energy / s.count);
+    s.energy = s.count = 0;
     if (db >= -50) s.sound = now;
     meter(now - s.sound < 500 ? '检测到声音' : '静音或声音很小', db);
   } catch {
@@ -320,6 +349,7 @@ async function measure(s) {
     s.busy = false;
   }
 }
+
 function failed(s) {
   if (s === current) finish(s, '所选麦克风已断开，请检查易连的共享状态。', 'warn');
 }
@@ -358,13 +388,11 @@ function connect(from, to, s) {
 
 async function beginLoopback(s) {
   try {
-    // Only the browser's silent sink is accepted. Gain stays at zero even
-    // there. A live consumer is needed for Chromium to decode incoming RTP.
-    s.context = new AudioContext({sinkId: {type: 'none'}, sampleRate: 48000});
-    if (s.context.sinkId?.type !== 'none') {
-      throw new CheckError('浏览器不支持无声自检。请使用新版 Edge 或 Chrome。');
+    const opus = RTCRtpSender.getCapabilities('audio').codecs.filter(c =>
+      c.mimeType.toLowerCase() === 'audio/opus' && c.clockRate === 48000 && c.channels === 2);
+    if (!opus.length || !(await AudioDecoder.isConfigSupported(decoderConfig)).supported) {
+      throw new CheckError('浏览器不支持 Opus 自检，请使用新版 Edge 或 Chrome。');
     }
-    await s.context.resume();
     if (s !== current) return;
     if (!await available(s)) throw new CheckError('设备列表已变化，请重新查找。');
     if (s !== current) return;
@@ -392,7 +420,7 @@ async function beginLoopback(s) {
     write('receive', '等待音频');
     write('message', '正在建立本机 WebRTC 连接…');
     s.tx = new RTCPeerConnection({iceServers: []});
-    s.rx = new RTCPeerConnection({iceServers: []});
+    s.rx = new RTCPeerConnection({iceServers: [], encodedInsertableStreams: true});
     const offerTo = connect(s.tx, s.rx, s);
     const answerTo = connect(s.rx, s.tx, s);
     s.rx.ontrack = event => {
@@ -403,19 +431,10 @@ async function beginLoopback(s) {
       }
       s.remote = new MediaStream([event.track]);
       event.track.onended = () => failed(s);
-      try {
-        s.source = s.context.createMediaStreamSource(s.remote);
-        s.analyser = s.context.createAnalyser();
-        s.analyser.fftSize = 8192;
-        s.samples = new Float32Array(s.analyser.fftSize);
-        s.silence = s.context.createGain();
-        s.silence.gain.value = 0;
-        s.source.connect(s.analyser).connect(s.silence).connect(s.context.destination);
-      } catch {
-        finish(s, '无法测量本机接收端音量，已停止。', 'error');
-      }
+      decode(s, event.receiver);
     };
-    s.tx.addTransceiver(track, {direction: 'sendonly', streams: [stream]});
+    const tx = s.tx.addTransceiver(track, {direction: 'sendonly', streams: [stream]});
+    tx.setCodecPreferences(opus);
     s.timer = setInterval(() => measure(s), 200);
     s.deadline = setTimeout(() => finish(s, '15 秒内未收到可测量的音频。请检查易连输出后重试。', 'warn'), 15000);
     const offer = await s.tx.createOffer();
@@ -432,7 +451,7 @@ async function beginLoopback(s) {
 start.onclick = () => {
   const choice = selected();
   if (current || !choice || !eligible(choice) || document.hidden) return;
-  const session = {choice, sound: -Infinity, fresh: performance.now()};
+  const session = {choice, energy: 0, count: 0, sound: -Infinity, fresh: performance.now()};
   current = session;
   scan.disabled = device.disabled = start.disabled = true;
   stop.disabled = false;
@@ -455,7 +474,8 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) stopW
 if (window.top !== window ||
     !(location.protocol === 'file:' || (location.protocol === 'http:' && location.hostname === '127.0.0.1')) ||
     !window.isSecureContext || !media?.enumerateDevices || !media.getUserMedia ||
-    !window.RTCPeerConnection || !window.AudioContext) {
+    !window.RTCPeerConnection || !window.AudioDecoder || !window.EncodedAudioChunk ||
+    !window.RTCRtpReceiver?.prototype.createEncodedStreams) {
   scan.disabled = true;
   write('message', '请在本机使用新版 Edge 或 Chrome 打开本页。', 'warn');
 } else {
