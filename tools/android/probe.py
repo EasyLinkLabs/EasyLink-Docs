@@ -124,6 +124,10 @@ def has_guide(minimum=(0, 8, 0)):
     return tuple(map(int, version.groups())) >= minimum
 
 
+def v2():
+    return has_guide((0, 10, 0))
+
+
 def split_navigation():
     return has_guide((0, 9, 9))
 
@@ -184,6 +188,11 @@ def tap(node):
 
 
 def set_reception(enabled):
+    if v2():
+        tap(find('接收', exact=True) if enabled else find('停止接收', exact=True))
+        find('等待接收' if enabled else '已停止接收')
+        check_permissions()
+        return
     tap(find('允许接收文件'))
     find(RECEIVE_ON if enabled else RECEIVE_OFF)
     check_permissions()
@@ -192,9 +201,10 @@ def set_reception(enabled):
 def check_guide_hidden():
     # Only count a complete file screen. An empty accessibility dump or
     # another activity in the foreground must not pass the absence check.
+    marker = "媒体" if v2() else RECEIVE_OFF
     for _ in range(5):
         labels = [label(n) for n in nodes() if n.get('package') == PACKAGE]
-        if any(RECEIVE_OFF in text for text in labels):
+        if any(marker in text for text in labels):
             check(not any(GUIDE in text for text in labels), 'First-use hint reappeared')
             return
         time.sleep(.35)
@@ -202,7 +212,11 @@ def check_guide_hidden():
 
 
 def first_use():
-    tap(find(GUIDE))
+    if v2():
+        tap(find('设置', exact=True))
+        tap(find('使用帮助'))
+    else:
+        tap(find(GUIDE))
     # Do not start Android's accessibility dumper during the page transition.
     # A shell response and process check distinguish a stalled AVD from an
     # unavailable app. Never print the tree, process ID, or network details.
@@ -219,7 +233,12 @@ def first_use():
     # Wait for the reverse route animation to settle as on guide entry.
     time.sleep(3)
     check(shell('pidof', PACKAGE), 'App exited while returning from guide')
-    find(RECEIVE_OFF)
+    if v2():
+        tap(find('发送', exact=True))
+    if v2():
+        find('媒体')
+    else:
+        find(RECEIVE_OFF)
     check_guide_hidden()
     passed('Opened first-use guide, rechecked local network and returned without media permissions')
 
@@ -250,29 +269,38 @@ def launch(apk):
     shell('wm', 'density', '240')
     time.sleep(1)
     start_activity()
-    find('选择文件')
-    find(RECEIVE_OFF)
+    if v2():
+        find('文件', exact=True)
+        find('媒体')
+    else:
+        find('选择文件')
+        find(RECEIVE_OFF)
     check_permissions()
     passed('Installed the APK, launched the file screen with receiving off')
     if has_guide():
         first_use()
-    if split_navigation():
+    if v2():
+        tap(find('摄像头', exact=True))
+        find('附近电脑')
+        find('扫码连接')
+    elif split_navigation():
         tap(find('摄像头', tab=True))
         find('手机摄像头')
     else:
         tap(find('音视频预览', tab=not public_v02()))
         find('将手机连接到电脑')
-    find('查找电脑', exact=True)
+    if not v2():
+        find('查找电脑', exact=True)
     check_permissions()
     passed('Opened media preview without granting camera or microphone permission')
     shell('input', 'keyevent', 'KEYCODE_BACK')
     set_reception(True)
-    find('显示收件码')
+    find('收件码', exact=True) if v2() else find('显示收件码')
     passed('Enabled file reception; camera and microphone remain ungranted')
 
 
 def receive_code():
-    button = find('显示收件码')
+    button = find('收件码', exact=True) if v2() else find('显示收件码')
     # Only log allowlisted phase names. No digests, addresses or real aliases.
     for node in nodes():
         stage = node.get('resource-id', '').split('receiver-profile-')[-1]
@@ -328,7 +356,9 @@ def send(library, port, pin):
                     snapshot = nodes()
                     app = [n for n in snapshot if n.get('package') == PACKAGE]
                     labels = [label(n) for n in app]
-                    controls = [n for n in app if label(n) == '接收']
+                    controls = [n for n in app if label(n) in ('接收文件', '接收')]
+                    if any(label(n) == '接收文件' for n in controls):
+                        controls = [n for n in controls if label(n) == '接收文件']
                     if attempt == 1:
                         print('Visible controls:', screen_state(snapshot))
                     if (len(controls) == 1 and any(SENDER in text for text in labels)
@@ -355,7 +385,10 @@ def send(library, port, pin):
 
 
 def export(payload, legacy):
-    if split_navigation():
+    if v2():
+        tap(find('传输历史'))
+        tap(find('收件箱'))
+    elif split_navigation():
         tap(find('传输', tab=True))
         tap(find('收件箱'))
     else:
@@ -421,12 +454,18 @@ def verify_received_entry():
 
 
 def verify_restart(pin):
-    tap(find('首页' if split_navigation() else '文件互传', tab=True))
-    find(RECEIVE_OFF)
+    if v2():
+        for _ in range(2):
+            shell('input', 'keyevent', 'KEYCODE_BACK')
+            time.sleep(1)
+        find('已停止接收')
+    else:
+        tap(find('首页' if split_navigation() else '文件互传', tab=True))
+        find(RECEIVE_OFF)
     old_pid = shell('pidof', PACKAGE)
     shell('am', 'force-stop', PACKAGE)
     start_activity()
-    find(RECEIVE_OFF)
+    find('媒体' if v2() else RECEIVE_OFF)
     check(shell('pidof', PACKAGE) != old_pid, 'App process did not restart')
     if has_guide():
         check_guide_hidden()
@@ -439,13 +478,29 @@ def verify_restart(pin):
         passed('Decoded a new receive code and confirmed the receiver identity survived restart')
     else:
         print('Receiver fingerprint changed after restart')
-    tap(find('传输' if split_navigation() else '传输记录', tab=True))
+    if v2():
+        tap(find('传输历史'))
+    else:
+        tap(find('传输' if split_navigation() else '传输记录', tab=True))
     verify_received_entry()
     passed('Verified received file name, sender and status after force-stop and restart')
     check(same_identity, 'Receiver fingerprint changed after restart')
 
 
 def display_alias():
+    if v2():
+        # The first settings row contains the alias and the platform label.
+        for _ in range(6):
+            for n in nodes():
+                text = label(n)
+                if n.get('package') == PACKAGE and n.get('resource-id', '').endswith('local-device-alias') and text:
+                    return text
+                if n.get('package') == PACKAGE and 'Android' in text:
+                    alias = text.split('Android')[0].strip(' ,，\n')
+                    if alias:
+                        return alias
+            time.sleep(.5)
+        raise RuntimeError('Could not read the device name from settings')
     # The app generates a random display name on fresh install. Compare only
     # in memory, and never include the name in a failure or job summary.
     for _ in range(5):
@@ -460,13 +515,18 @@ def display_alias():
 def upgrade(pair, pin):
     previous, current = pair
     uid = installed_uid(previous)
+    if tuple(map(int, previous.version.split('.'))) >= (0, 10, 0):
+        tap(find('设置', exact=True))
     alias = display_alias()
     shell('am', 'force-stop', PACKAGE)
     check(b'Success' in adb('install', '-r', current.path, timeout=150), 'In-place update failed')
     check(installed_uid(current) == uid, 'Package UID changed during update')
     start_activity()
-    find(RECEIVE_OFF)
+    modern = tuple(map(int, current.version.split('.'))) >= (0, 10, 0)
+    find('媒体' if modern else RECEIVE_OFF)
     check_guide_hidden()
+    if modern:
+        tap(find('设置', exact=True))
     check(display_alias() == alias, 'Display name changed during update')
     check_permissions()
     set_reception(True)
@@ -483,7 +543,7 @@ def upgrade(pair, pin):
 
 def transfer(library):
     port, pin = receive_code()
-    find(RECEIVE_ON)
+    find('等待接收' if v2() else RECEIVE_ON)
     passed('Decoded and closed the in-app receive code without camera access')
     local = int(adb('forward', 'tcp:0', f'tcp:{port}'))
     try:
