@@ -2,6 +2,8 @@
 
 English · [简体中文](README.zh-CN.md)
 
+**[v0.8.6–1.0 development plan (简体中文)](roadmap-v1.md)**
+
 Guides, test results and development plans for [EasyLink](https://github.com/EasyLinkLabs/EasyLink), an open-source app for sharing files over a local network and using an Android phone as a camera or microphone.
 
 **[Download EasyLink](https://easylinklabs.github.io/EasyLink-Web/en.html)** · [First transfer and meeting setup](https://github.com/EasyLinkLabs/EasyLink#send-your-first-file)
