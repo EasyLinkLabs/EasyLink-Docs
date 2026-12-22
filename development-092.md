@@ -4,7 +4,7 @@
 
 **Development preview.** Both peers must support checkpoints. Re-select the same file and approve again after a restart. Test builds use a temporary Android signature. Back up your inbox before switching builds.
 
-开发分支按版本提交，官网和正式下载仍跟随主分支。以下为首轮实现与待验收项，不能按此清单判断某款手机已经支持锁屏运行。
+客户端和核心库已合并至 `main`，后续在主分支开发。下文的临时签名和开发分支测试记录仅适用于合并前的预览包。以下为首轮实现与待验收项，不能按此清单判断某款手机已经支持锁屏运行。
 
 | 版本 | 首轮实现 | 仍要验证或补齐 |
 | --- | --- | --- |
@@ -52,4 +52,4 @@ flutter analyze
 flutter test --dart-define=EASYLINK_TEST_CORE="$PWD/../../EasyLink-Core/target/debug/libeasylink_core.so" --dart-define=EASYLINK_TEST_MULTICAST=true --dart-define=EASYLINK_TEST_PAUSE=true
 ```
 
-合并前还要完成[真机验收矩阵](roadmap-v1.md#验收矩阵)。优先安卓与 Windows 双向传输、锁屏及腾讯会议音视频，再验证苹果平台和正式签名覆盖升级。
+正式发布前还要完成[真机验收矩阵](roadmap-v1.md#验收矩阵)。优先安卓与 Windows 双向传输、锁屏及腾讯会议音视频，再验证苹果平台和正式签名覆盖升级。
