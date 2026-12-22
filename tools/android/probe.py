@@ -124,6 +124,10 @@ def has_guide(minimum=(0, 8, 0)):
     return tuple(map(int, version.groups())) >= minimum
 
 
+def unified():
+    return has_guide((0, 10, 2))
+
+
 def v2():
     return has_guide((0, 10, 0))
 
@@ -295,12 +299,12 @@ def launch(apk):
     passed('Opened media preview without granting camera or microphone permission')
     shell('input', 'keyevent', 'KEYCODE_BACK')
     set_reception(True)
-    find('收件码', exact=True) if v2() else find('显示收件码')
+    find('二维码' if unified() else '收件码', exact=True) if v2() else find('显示收件码')
     passed('Enabled file reception; camera and microphone remain ungranted')
 
 
 def receive_code():
-    button = find('收件码', exact=True) if v2() else find('显示收件码')
+    button = find('二维码' if unified() else '收件码', exact=True) if v2() else find('显示收件码')
     # Only log allowlisted phase names. No digests, addresses or real aliases.
     for node in nodes():
         stage = node.get('resource-id', '').split('receiver-profile-')[-1]
@@ -385,20 +389,26 @@ def send(library, port, pin):
 
 
 def open_history():
+    marker = "历史选项" if unified() else "清空记录"
     # The transition may still be settling after closing the receipt panel.
     for attempt in range(4):
         items = [n for n in nodes() if n.get('package') == PACKAGE]
-        if any('清空记录' in label(n) for n in items):
+        if any(marker in label(n) for n in items):
             return
         controls = [n for n in items if label(n) == '传输历史']
         if len(controls) == 1:
             tap(controls[0])
         time.sleep(1)
-    find('清空记录')
+    find(marker)
 
 
 def export(payload, legacy):
-    if v2():
+    modern = unified()
+    if modern:
+        open_history()
+        find(FILENAME)
+        tap(find('文件操作'))
+    elif v2():
         open_history()
         tap(find('收件箱'))
     elif split_navigation():
@@ -406,10 +416,11 @@ def export(payload, legacy):
         tap(find('收件箱'))
     else:
         tap(find('收件箱', exact=legacy, tab=not legacy))
-    find('已收文件')
-    find(FILENAME)
+    if not modern:
+        find('已收文件')
+        find(FILENAME)
     tap(find('另存为', exact=True))
-    passed('Opened inbox and selected the received file for export')
+    passed('Selected the received file for export')
     # Match either AOSP or Google DocumentsUI. Text and content-desc can
     # duplicate each other, and the actual text can be upper case.
     for attempt in range(6):
@@ -448,7 +459,7 @@ def export(payload, legacy):
 def verify_received_entry():
     # Require the result on the same entry as the test sender. A selectable
     # filename owns its own accessibility node. Never dump the UI tree.
-    find('清空记录')
+    find('历史选项' if unified() else '清空记录')
     find(FILENAME)
     for _ in range(12):
         items = nodes()
@@ -468,7 +479,7 @@ def verify_received_entry():
 
 def verify_restart(pin):
     if v2():
-        for _ in range(2):
+        for _ in range(1 if unified() else 2):
             shell('input', 'keyevent', 'KEYCODE_BACK')
             time.sleep(1)
         find('已停止接收')
