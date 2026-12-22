@@ -4,6 +4,8 @@
 
 **[v0.8.6 至 v1.0 主路线图](roadmap-v1.md)**
 
+[v0.9.7 测试记录](development-097.md)
+
 [v0.9.2 开发与验收记录](development-092.md)
 
 EasyLink 面向第一次使用跨设备传输工具的人。目标是让安卓、iPhone、Windows 和 Mac 在局域网里互传文件，让安卓手机为电脑提供摄像头或麦克风。
