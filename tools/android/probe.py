@@ -124,6 +124,10 @@ def has_guide(minimum=(0, 8, 0)):
     return tuple(map(int, version.groups())) >= minimum
 
 
+def simple_receive():
+    return has_guide((0, 10, 3))
+
+
 def unified():
     return has_guide((0, 10, 2))
 
@@ -192,6 +196,11 @@ def tap(node):
 
 
 def set_reception(enabled):
+    if simple_receive():
+        tap(find('接收' if enabled else '发送', exact=True))
+        find('二维码' if enabled else '媒体', exact=True)
+        check_permissions()
+        return
     if v2():
         tap(find('接收', exact=True) if enabled else find('停止接收', exact=True))
         find('等待接收' if enabled else '已停止接收')
@@ -482,7 +491,7 @@ def verify_restart(pin):
         for _ in range(1 if unified() else 2):
             shell('input', 'keyevent', 'KEYCODE_BACK')
             time.sleep(1)
-        find('已停止接收')
+        find('媒体' if simple_receive() else '已停止接收')
     else:
         tap(find('首页' if split_navigation() else '文件互传', tab=True))
         find(RECEIVE_OFF)
@@ -567,7 +576,7 @@ def upgrade(pair, pin):
 
 def transfer(library):
     port, pin = receive_code()
-    find('等待接收' if v2() else RECEIVE_ON)
+    find('二维码' if simple_receive() else '等待接收' if v2() else RECEIVE_ON)
     passed('Decoded and closed the in-app receive code without camera access')
     local = int(adb('forward', 'tcp:0', f'tcp:{port}'))
     try:
@@ -575,6 +584,15 @@ def transfer(library):
         passed('Linux sender and Android receiver confirmed a 1 MiB HTTPS transfer via ADB')
     finally:
         adb('forward', '--remove', f'tcp:{local}')
+    if simple_receive():
+        for _ in range(20):
+            data = adb('exec-out', 'cat', '/sdcard/Download/EasyLink/' + FILENAME)
+            if hashlib.sha256(data).digest() == hashlib.sha256(payload).digest():
+                passed('Verified default Downloads/EasyLink file by SHA-256')
+                break
+            time.sleep(.5)
+        else:
+            raise RuntimeError('Default download missing or incomplete')
     set_reception(False)
     passed('Disabled file reception and checked runtime permissions')
     pair = upgrade_pair()
