@@ -30,3 +30,4 @@ python3 -B tools/transfer_stress.py ../EasyLink-Core/target/release/libeasylink_
 
 - 发布模式核心库 5d7dd1f 通过两批各 500 个小文件和一个 10,000,000,000 字节单文件的 HTTPS 回环传输。单文件源采用稀疏文件，接收端实际写入全部字节。三组 SHA-256 比对均通过。
 - Flutter 本地测试 219 项通过，核心库测试 34 项通过，打包工具单元测试 23 项通过。另在 Linux 编译运行音频端口选择与 PCM 抖动缓冲策略测试，通过。
+- [v0.9.7 build-32](https://github.com/EasyLinkLabs/EasyLink/releases/tag/v0.9.7) 已发布。安卓固定签名、模拟器接收和覆盖升级、Windows 安装和虚拟摄像头组件检查通过。Windows 安装包未签名。[苹果原有构建检查](https://github.com/EasyLinkLabs/EasyLink/actions/runs/50974198640)通过，未新增苹果平台功能或发布苹果安装包。
