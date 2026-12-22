@@ -1,6 +1,6 @@
 # EasyLink 从 v0.8.5 到 v1.0
 
-[English overview](README.md) · [历史版本](roadmap.md) · [真机验收](acceptance.md)
+[English overview](README.md) · [历史版本](roadmap.md) · [真机验收](acceptance.md) · [v0.9.2 进展](development-092.md)
 
 面向第一次使用跨设备工具的人。打开即可在可信局域网互传文件，安卓手机也能成为电脑摄像头和麦克风。无需注册，不依赖云端中转。以下内容是验收计划，实际交付以提交、自动测试和真机记录为准。
 
