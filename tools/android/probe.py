@@ -152,7 +152,7 @@ def label(node):
 def screen_state(items):
     allowed = [GUIDE, '文件传输组件已加载', '重新检查网络',
                '收到文件请求', SENDER, FILENAME, '接收', '拒绝', '显示收件码',
-               '允许接收文件', '文件互传', '收件箱', '传输记录', '已接收', '已发送', '部分完成', '未完成', '已取消', '清空记录',
+               '允许接收文件', '文件互传', '传输历史', '已停止接收', '等待接收', '文件保存位置', '收件箱', '传输记录', '已接收', '已发送', '部分完成', '未完成', '已取消', '清空记录',
                '已收到 1 个文件', '另存为', '已收文件',
                '秒后过期', '关闭', '已开启', '开启后', '下载', 'Downloads', 'Save', 'SAVE',
                '暂时无法另存', '文件已另存', '正在处理', '没有可打开此文件的应用']
@@ -384,9 +384,22 @@ def send(library, port, pin):
     raise TimeoutError('File transfer did not finish')
 
 
+def open_history():
+    # The transition may still be settling after closing the receipt panel.
+    for attempt in range(4):
+        items = [n for n in nodes() if n.get('package') == PACKAGE]
+        if any('清空记录' in label(n) for n in items):
+            return
+        controls = [n for n in items if label(n) == '传输历史']
+        if len(controls) == 1:
+            tap(controls[0])
+        time.sleep(1)
+    find('清空记录')
+
+
 def export(payload, legacy):
     if v2():
-        tap(find('传输历史'))
+        open_history()
         tap(find('收件箱'))
     elif split_navigation():
         tap(find('传输', tab=True))
@@ -479,7 +492,7 @@ def verify_restart(pin):
     else:
         print('Receiver fingerprint changed after restart')
     if v2():
-        tap(find('传输历史'))
+        open_history()
     else:
         tap(find('传输' if split_navigation() else '传输记录', tab=True))
     verify_received_entry()
@@ -487,14 +500,14 @@ def verify_restart(pin):
     check(same_identity, 'Receiver fingerprint changed after restart')
 
 
-def display_alias():
-    if v2():
+def display_alias(legacy=False):
+    if not legacy and v2():
         # The first settings row contains the alias and the platform label.
         for _ in range(6):
             for n in nodes():
                 text = label(n)
                 if n.get('package') == PACKAGE and n.get('resource-id', '').endswith('local-device-alias') and text:
-                    return text
+                    return text.removesuffix('Android').strip(' ,，\n')
                 if n.get('package') == PACKAGE and 'Android' in text:
                     alias = text.split('Android')[0].strip(' ,，\n')
                     if alias:
@@ -527,7 +540,7 @@ def upgrade(pair, pin):
     check_guide_hidden()
     if modern:
         tap(find('设置', exact=True))
-    check(display_alias() == alias, 'Display name changed during update')
+    check(display_alias(legacy=tuple(map(int, previous.version.split('.'))) < (0, 10, 0)) == alias, 'Display name changed during update')
     check_permissions()
     set_reception(True)
     _, current_pin = receive_code()
