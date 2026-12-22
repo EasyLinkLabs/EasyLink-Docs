@@ -15,6 +15,10 @@
 | [0.9.1](https://github.com/EasyLinkLabs/EasyLink/commit/39cc262) | 协商续传、暂停、再次确认、复用字节数及未完成接收缓存。 | 进程重启后需要重新选文件。仍缺逐任务管理、发送方取消和暂停在接收端的独立提示。 |
 | [0.9.2](https://github.com/EasyLinkLabs/EasyLink/commit/9a53084) | 分块校验与修复、整文件校验、缓存过期和清理。 | 对照 4、8、16 MiB，测试功耗、温度、内存和磁盘峰值。单文件保持顺序传输。 |
 
+## Android 通知
+
+前两轮模拟器在批准接收后超时。自 [e0b9b9e](https://github.com/EasyLinkLabs/EasyLink/commit/e0b9b9e) 起，收发文件不再等待通知授权。需要通知栏进度和取消按钮时，在本机设置选择「开启传输通知」。音视频后台共享仍需主动授权。最终验证脚本没有代点通知弹窗。
+
 ## 如何验证续传
 
 1. 两台设备都安装同一开发版，使用可持续保存的文件身份。在可信局域网里，接收端开启接收，发送端选一个大视频。两端留足空间。
@@ -34,7 +38,7 @@
 
 - [核心库 CI](https://github.com/EasyLinkLabs/EasyLink-Core/actions/runs/50947807041) 通过。本地 28 项单元与回环测试、6 项接口测试通过。模拟中断后破坏第二个块，HTTPS 回环复用了第一块，补齐其余数据并逐字节比对。另覆盖稀疏文件描述符、损坏内容拒绝发布及异常令牌。
 - Linux 上 Flutter 静态分析通过，启用本地核心库、多播和暂停测试后 214 项通过。64 MiB 测试文件在首个检查点后暂停，确认收件目录为空，再次批准后至少复用 8 MiB。
-- [客户端构建](https://github.com/EasyLinkLabs/EasyLink/actions/runs/50948046949) 以 Actions 记录为准。开发分支不使用正式签名和发布环境。
+- [客户端构建](https://github.com/EasyLinkLabs/EasyLink/actions/runs/50953463290) 通过。Windows x64 安装包和 Android APK 构建成功。Linux 经 ADB 转发向 Android 15 模拟器发送 1 MiB 文件，系统文件选择器导出后 SHA-256 一致，强停重启后核对收件记录和设备身份通过。这次测试没有使用真实 Wi-Fi。开发分支不使用正式签名和发布环境。
 - Linux 桌面复现需要 Flutter、Rust 及相邻目录中的同分支核心库。使用调试库运行暂停测试，避免过快的本地传输错过暂停窗口。
 
 ```sh
