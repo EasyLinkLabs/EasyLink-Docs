@@ -290,6 +290,25 @@ def receive_code():
     raise RuntimeError('Could not decode the displayed receive code')
 
 
+def dismiss_notification_prompt():
+    # Only deny the Android system prompt on this disposable CI device.
+    # A previous release or an already decided permission may show no prompt.
+    for _ in range(3):
+        items = nodes()
+        for node in items:
+            package = node.get('package')
+            if (package in ('com.android.permissioncontroller',
+                            'com.google.android.permissioncontroller')
+                    and node.get('resource-id') == package + ':id/permission_deny_button'
+                    and node.get('enabled') == 'true'):
+                tap(node)
+                passed('Declined the runtime permission prompt after file approval')
+                return
+        if any('已收到 1 个文件' in label(n) for n in items if n.get('package') == PACKAGE):
+            return
+        time.sleep(.35)
+
+
 def send(library, port, pin):
     lib = c.CDLL(library)
     for name, args, result in [
@@ -326,6 +345,7 @@ def send(library, port, pin):
                     if (len(controls) == 1 and any(SENDER in text for text in labels)
                             and any(FILENAME in text for text in labels)):
                         tap(controls[0])
+                        dismiss_notification_prompt()
                         accepted = True
                         break
                     time.sleep(.5)
