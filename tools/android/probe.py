@@ -117,11 +117,15 @@ def public_v02():
             'versionName=0.2.0' in shell('dumpsys', 'package', PACKAGE).split())
 
 
-def has_guide():
+def has_guide(minimum=(0, 8, 0)):
     state = shell('dumpsys', 'package', PACKAGE)
     version = re.search(r'\bversionName=(\d+)\.(\d+)\.(\d+)\b', state)
     check(version is not None, 'Cannot determine installed app version')
-    return tuple(map(int, version.groups())) >= (0, 8, 0)
+    return tuple(map(int, version.groups())) >= minimum
+
+
+def split_navigation():
+    return has_guide((0, 9, 9))
 
 
 def nodes():
@@ -252,8 +256,12 @@ def launch(apk):
     passed('Installed the APK, launched the file screen with receiving off')
     if has_guide():
         first_use()
-    tap(find('音视频预览', tab=not public_v02()))
-    find('将手机连接到电脑')
+    if split_navigation():
+        tap(find('摄像头', tab=True))
+        find('手机摄像头')
+    else:
+        tap(find('音视频预览', tab=not public_v02()))
+        find('将手机连接到电脑')
     find('查找电脑', exact=True)
     check_permissions()
     passed('Opened media preview without granting camera or microphone permission')
@@ -347,7 +355,11 @@ def send(library, port, pin):
 
 
 def export(payload, legacy):
-    tap(find('收件箱', exact=legacy, tab=not legacy))
+    if split_navigation():
+        tap(find('传输', tab=True))
+        tap(find('收件箱'))
+    else:
+        tap(find('收件箱', exact=legacy, tab=not legacy))
     find('已收文件')
     find(FILENAME)
     tap(find('另存为', exact=True))
@@ -409,7 +421,7 @@ def verify_received_entry():
 
 
 def verify_restart(pin):
-    tap(find('文件互传', tab=True))
+    tap(find('首页' if split_navigation() else '文件互传', tab=True))
     find(RECEIVE_OFF)
     old_pid = shell('pidof', PACKAGE)
     shell('am', 'force-stop', PACKAGE)
@@ -427,7 +439,7 @@ def verify_restart(pin):
         passed('Decoded a new receive code and confirmed the receiver identity survived restart')
     else:
         print('Receiver fingerprint changed after restart')
-    tap(find('传输记录', tab=True))
+    tap(find('传输' if split_navigation() else '传输记录', tab=True))
     verify_received_entry()
     passed('Verified received file name, sender and status after force-stop and restart')
     check(same_identity, 'Receiver fingerprint changed after restart')
