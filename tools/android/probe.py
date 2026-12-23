@@ -124,6 +124,10 @@ def has_guide(minimum=(0, 8, 0)):
     return tuple(map(int, version.groups())) >= minimum
 
 
+def receive_home():
+    return has_guide((0, 10, 4))
+
+
 def simple_receive():
     return has_guide((0, 10, 3))
 
@@ -211,10 +215,10 @@ def set_reception(enabled):
     check_permissions()
 
 
-def check_guide_hidden():
+def check_guide_hidden(*, launch=False):
     # Only count a complete file screen. An empty accessibility dump or
     # another activity in the foreground must not pass the absence check.
-    marker = "媒体" if v2() else RECEIVE_OFF
+    marker = "二维码" if launch and receive_home() else "媒体" if v2() else RECEIVE_OFF
     for _ in range(5):
         labels = [label(n) for n in nodes() if n.get('package') == PACKAGE]
         if any(marker in text for text in labels):
@@ -282,6 +286,10 @@ def launch(apk):
     shell('wm', 'density', '240')
     time.sleep(1)
     start_activity()
+    if receive_home():
+        find('二维码', exact=True)
+        passed('Opened Receive by default without granting camera or microphone access')
+        tap(find('发送', exact=True))
     if v2():
         find('文件', exact=True)
         find('媒体')
@@ -289,7 +297,21 @@ def launch(apk):
         find('选择文件')
         find(RECEIVE_OFF)
     check_permissions()
-    passed('Installed the APK, launched the file screen with receiving off')
+    passed('Installed the APK and verified the file screen')
+    if receive_home():
+        tap(find('媒体', exact=True))
+        for _ in range(12):
+            resumed = [line.lower() for line in shell('dumpsys', 'activity', 'activities').splitlines()
+                       if 'resumedactivity' in line.lower()]
+            if any('photopicker' in line for line in resumed):
+                break
+            time.sleep(.5)
+        else:
+            raise RuntimeError('Android 15 photo picker did not open')
+        shell('input', 'keyevent', 'KEYCODE_BACK')
+        find('媒体', exact=True)
+        check_permissions()
+        passed('Media opened the Android photo picker and returned without a selection')
     if has_guide():
         first_use()
     if v2():
@@ -411,7 +433,14 @@ def open_history():
     find(marker)
 
 
+def downloads():
+    # A second save in the same folder gets a provider-generated suffix.
+    return {name for name in shell('ls', '-1', '/sdcard/Download').splitlines()
+            if re.fullmatch(r'EasyLink-CI(?: ?\(\d+\))?\.bin', name)}
+
+
 def export(payload, legacy):
+    before = downloads()
     modern = unified()
     if modern:
         open_history()
@@ -456,11 +485,12 @@ def export(payload, legacy):
     else:
         raise RuntimeError('System Save button unavailable')
     for _ in range(20):
-        data = subprocess.run(['adb', '-s', SERIAL, 'exec-out', 'cat', '/sdcard/Download/' + FILENAME],
-                              capture_output=True, timeout=10).stdout
-        if hashlib.sha256(data).digest() == hashlib.sha256(payload).digest():
-            passed('Saved through Android DocumentsUI and verified all 1,048,576 bytes by SHA-256')
-            return
+        for name in downloads() - before:
+            data = subprocess.run(['adb', '-s', SERIAL, 'shell', '-T', "cat '/sdcard/Download/" + name + "'"],
+                                  capture_output=True, timeout=10).stdout
+            if hashlib.sha256(data).digest() == hashlib.sha256(payload).digest():
+                passed('Saved through Android DocumentsUI and verified all 1,048,576 bytes by SHA-256')
+                return
         time.sleep(.5)
     raise RuntimeError('Exported file not found or content mismatch')
 
@@ -498,10 +528,10 @@ def verify_restart(pin):
     old_pid = shell('pidof', PACKAGE)
     shell('am', 'force-stop', PACKAGE)
     start_activity()
-    find('媒体' if v2() else RECEIVE_OFF)
+    find('二维码' if receive_home() else '媒体' if v2() else RECEIVE_OFF)
     check(shell('pidof', PACKAGE) != old_pid, 'App process did not restart')
     if has_guide():
-        check_guide_hidden()
+        check_guide_hidden(launch=True)
         passed('First-use hint remained dismissed after restart')
     set_reception(True)
     _, restarted_pin = receive_code()
@@ -556,8 +586,8 @@ def upgrade(pair, pin):
     check(installed_uid(current) == uid, 'Package UID changed during update')
     start_activity()
     modern = tuple(map(int, current.version.split('.'))) >= (0, 10, 0)
-    find('媒体' if modern else RECEIVE_OFF)
-    check_guide_hidden()
+    find('二维码' if tuple(map(int, current.version.split('.'))) >= (0, 10, 4) else '媒体' if modern else RECEIVE_OFF)
+    check_guide_hidden(launch=True)
     if modern:
         tap(find('设置', exact=True))
     check(display_alias(legacy=tuple(map(int, previous.version.split('.'))) < (0, 10, 0)) == alias, 'Display name changed during update')
@@ -570,8 +600,9 @@ def upgrade(pair, pin):
            ' preserved app UID, display name, guide preference and receiver identity')
     # Export for the first time only after the upgrade. No stale external
     # copy can satisfy the subsequent digest check.
-    check(shell('test', '!', '-e', '/sdcard/Download/' + FILENAME, '&&', 'echo', 'absent')
-          == 'absent', 'Unexpected pre-existing export')
+    if tuple(map(int, previous.version.split('.'))) < (0, 10, 4):
+        check(shell('test', '!', '-e', '/sdcard/Download/' + FILENAME, '&&', 'echo', 'absent')
+              == 'absent', 'Unexpected pre-existing export')
 
 
 def transfer(library):
@@ -585,10 +616,12 @@ def transfer(library):
     finally:
         adb('forward', '--remove', f'tcp:{local}')
     if simple_receive():
+        directory = '/sdcard/Download/' if receive_home() else '/sdcard/Download/EasyLink/'
         for _ in range(20):
-            data = adb('exec-out', 'cat', '/sdcard/Download/EasyLink/' + FILENAME)
+            data = subprocess.run(['adb', '-s', SERIAL, 'exec-out', 'cat', directory + FILENAME],
+                                  capture_output=True, timeout=10).stdout
             if hashlib.sha256(data).digest() == hashlib.sha256(payload).digest():
-                passed('Verified default Downloads/EasyLink file by SHA-256')
+                passed('Verified default download file by SHA-256')
                 break
             time.sleep(.5)
         else:
