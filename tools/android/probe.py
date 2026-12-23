@@ -308,7 +308,15 @@ def launch(apk):
             time.sleep(.5)
         else:
             raise RuntimeError('Android 15 photo picker did not open')
-        shell('input', 'keyevent', 'KEYCODE_BACK')
+        # ActivityResumed can precede the first interactive picker frame.
+        # Retry Back only when the system picker still owns the activity.
+        for _ in range(3):
+            time.sleep(2)
+            resumed = [line.lower() for line in shell('dumpsys', 'activity', 'activities').splitlines()
+                       if 'resumedactivity' in line.lower()]
+            if not any('photopicker' in line for line in resumed):
+                break
+            shell('input', 'keyevent', 'KEYCODE_BACK')
         find('媒体', exact=True)
         check_permissions()
         passed('Media opened the Android photo picker and returned without a selection')
@@ -408,7 +416,15 @@ def send(library, port, pin):
                 sent = event.get('name') == FILENAME
             elif kind == 'finished':
                 check(accepted and sent, 'No transfer confirmation')
-                find('已收到 1 个文件')
+                if has_guide((0, 11, 8)):
+                    find('接收完成', exact=True)
+                    find(SENDER)
+                    find(FILENAME)
+                    tap(find('完成', exact=True))
+                    find('二维码', exact=True)
+                    passed('Confirmed the peer and file on the receipt screen')
+                else:
+                    find('已收到 1 个文件')
                 return payload
             time.sleep(.05)
     items = nodes()
