@@ -37,9 +37,14 @@ class Navigation(unittest.TestCase):
         self.assertEqual(permissions.call_count, int(labels[0] == '音视频'))
 
     def test_unified_sources_before_pairing(self):
-        self.check_tab(['音视频', '选择共享内容', '麦克风', '请至少选择一项', '摄像头',
-                        '点击电脑或扫码请求共享', '附近电脑', '扫码连接'],
-                       ['音视频', '麦克风', '摄像头'])
+        title = '选择共享内容'
+        ready = '点击电脑或扫码请求共享'
+        empty = '请至少选择一项'
+        for prefix in ('', title + '\n'):
+            with self.subTest(merged=bool(prefix)):
+                self.check_tab(['音视频', prefix + ready if prefix else title, '麦克风',
+                                prefix + empty, '摄像头', prefix + ready, '附近电脑', '扫码连接'],
+                               ['音视频', '麦克风', '摄像头'])
 
     def test_previous_release_still_opens_camera(self):
         self.check_tab(['摄像头', '附近电脑', '扫码连接'], ['摄像头'])

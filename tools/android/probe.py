@@ -290,13 +290,15 @@ def open_media_tab():
     tab = find(('音视频', '摄像头'), exact=True)
     tap(tab)
     if label(tab) == '音视频':
-        find('选择共享内容', exact=True)
+        # Flutter can join the adjacent title and hint in one accessibility
+        # label. Keep exact matches for the two tappable source controls.
+        find('选择共享内容')
         # A fresh install starts with audio only. Deselecting it must disable
         # requests, and choosing the camera must re-enable them without capture.
         tap(find('麦克风', exact=True))
-        find('请至少选择一项', exact=True)
+        find('请至少选择一项')
         tap(find('摄像头', exact=True))
-        find('点击电脑或扫码请求共享', exact=True)
+        find('点击电脑或扫码请求共享')
         check_permissions()
         passed('Switched sharing sources without granting camera or microphone access')
     find('附近电脑')
