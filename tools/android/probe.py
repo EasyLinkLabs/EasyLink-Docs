@@ -163,6 +163,7 @@ def label(node):
 
 def screen_state(items):
     allowed = [GUIDE, '文件传输组件已加载', '重新检查网络',
+               '媒体', '音视频', '摄像头', '麦克风', '选择共享内容', '附近电脑', '扫码连接',
                '收到文件请求', SENDER, FILENAME, '接收', '拒绝', '显示收件码',
                '允许接收文件', '文件互传', '传输历史', '已停止接收', '等待接收', '文件保存位置', '收件箱', '传输记录', '已接收', '已发送', '部分完成', '未完成', '已取消', '清空记录',
                '已收到 1 个文件', '另存为', '已收文件',
@@ -172,6 +173,7 @@ def screen_state(items):
 
 
 def find(text, *, exact=False, tab=False, timeout=35):
+    choices = (text,) if isinstance(text, str) else text
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         items = nodes()
@@ -185,7 +187,7 @@ def find(text, *, exact=False, tab=False, timeout=35):
                 if node.get('clickable') == 'true' and re.fullmatch(
                         re.escape(text) + r'(?:[\s,，]+(?:第\s*\d+\s*个标签|Tab \d+).*)?', value):
                     return node
-            elif value == text or (not exact and text in value):
+            elif value in choices or (not exact and any(option in value for option in choices)):
                 return node
         time.sleep(.35)
     count = sum(n.get('package') == PACKAGE for n in items)
@@ -270,6 +272,37 @@ def start_activity():
           '--ez', 'enable-impeller', 'false', '--ez', 'enable-software-rendering', 'true')
 
 
+def resumed_media_picker():
+    # Named originals use ACTION_OPEN_DOCUMENT. Older clients and the fallback
+    # use Photo Picker. A background picker or the Files launcher is not enough.
+    for line in shell('dumpsys', 'activity', 'activities').lower().splitlines():
+        if 'resumedactivity' not in line:
+            continue
+        if re.search(r'\bcom\.(?:google\.)?android\.documentsui/\S*\.picker\.pickactivity\b', line):
+            return 'DocumentsUI picker'
+        if re.search(r'\bcom\.(?:google\.)?android\.providers\.media(?:\.module)?/\S*photopicker', line):
+            return 'Photo Picker'
+    return None
+
+
+def open_media_tab():
+    # The published APK and the candidate can have the same versionName.
+    tab = find(('音视频', '摄像头'), exact=True)
+    tap(tab)
+    if label(tab) == '音视频':
+        find('选择共享内容', exact=True)
+        # A fresh install starts with audio only. Deselecting it must disable
+        # requests, and choosing the camera must re-enable them without capture.
+        tap(find('麦克风', exact=True))
+        find('请至少选择一项', exact=True)
+        tap(find('摄像头', exact=True))
+        find('点击电脑或扫码请求共享', exact=True)
+        check_permissions()
+        passed('Switched sharing sources without granting camera or microphone access')
+    find('附近电脑')
+    find('扫码连接')
+
+
 def launch(apk):
     pair = upgrade_pair()
     if pair:
@@ -301,31 +334,26 @@ def launch(apk):
     if receive_home():
         tap(find('媒体', exact=True))
         for _ in range(12):
-            resumed = [line.lower() for line in shell('dumpsys', 'activity', 'activities').splitlines()
-                       if 'resumedactivity' in line.lower()]
-            if any('photopicker' in line for line in resumed):
+            picker = resumed_media_picker()
+            if picker:
                 break
             time.sleep(.5)
         else:
-            raise RuntimeError('Android 15 photo picker did not open')
+            raise RuntimeError('Android 15 media selection did not open a system picker')
         # ActivityResumed can precede the first interactive picker frame.
         # Retry Back only when the system picker still owns the activity.
         for _ in range(3):
             time.sleep(2)
-            resumed = [line.lower() for line in shell('dumpsys', 'activity', 'activities').splitlines()
-                       if 'resumedactivity' in line.lower()]
-            if not any('photopicker' in line for line in resumed):
+            if resumed_media_picker() != picker:
                 break
             shell('input', 'keyevent', 'KEYCODE_BACK')
         find('媒体', exact=True)
         check_permissions()
-        passed('Media opened the Android photo picker and returned without a selection')
+        passed(f'Media opened the Android {picker} and returned without a selection')
     if has_guide():
         first_use()
     if v2():
-        tap(find('摄像头', exact=True))
-        find('附近电脑')
-        find('扫码连接')
+        open_media_tab()
     elif split_navigation():
         tap(find('摄像头', tab=True))
         find('手机摄像头')
